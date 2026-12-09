@@ -5,9 +5,9 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { loadConfig } from "./config.ts";
+import { connectDiscord, createDiscordExtension, forwardDiscordMessages, loadDiscordConfig } from "./discord.ts";
 import { InMemoryBus } from "./events.ts";
 import { startGateway } from "./gateway.ts";
-import { loadDiscordConfig, startDiscordProducer } from "./producers/discord.ts";
 import { openWinston } from "./winston.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -17,8 +17,12 @@ await mkdir(config.workspace, { recursive: true });
 const models = createModels();
 models.setProvider(openrouterProvider()); // reads OPENROUTER_API_KEY
 
+const discordConfig = loadDiscordConfig();
+const discord = discordConfig ? await connectDiscord(discordConfig) : undefined;
+const extensions = discord ? [createDiscordExtension(discord)] : [];
+
 const storage = await openNodeSqliteStorage(join(config.dataDir, "winston.sqlite"));
-const harness = await openWinston({ storage, models, workspace: config.workspace }, context);
+const harness = await openWinston({ storage, models, workspace: config.workspace, extensions }, context);
 const root = await harness.root(context, {
   agent: { model: { provider: "openrouter", modelId: config.model }, cwd: config.workspace },
 });
@@ -28,8 +32,7 @@ harness.resume();
 // In-process bus for now; producers will move out once a real bus exists.
 const bus = new InMemoryBus();
 const gateway = startGateway({ bus, conversation: root, storage }, context);
-const discord = loadDiscordConfig();
-const stopDiscord = discord ? await startDiscordProducer(discord, bus) : undefined;
+if (discord) forwardDiscordMessages(discord, bus);
 console.log(`winston up (model ${config.model})`);
 const keepAlive = setInterval(() => {}, 1 << 30);
 await new Promise<void>((done) => {
@@ -37,7 +40,7 @@ await new Promise<void>((done) => {
   process.once("SIGINT", done);
 });
 clearInterval(keepAlive);
-await stopDiscord?.();
+await discord?.client.destroy();
 await gateway.stop();
 
 await harness.close(context);
