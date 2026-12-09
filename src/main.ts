@@ -22,7 +22,8 @@ const root = await harness.root(context, {
 });
 harness.resume();
 
-// Temporary: one-shot prompt from argv until an input channel exists.
+// Temporary: one-shot prompt from argv until an input channel exists. Local dev only:
+// storage allows one writer, so never run this against the daemon's data dir.
 const prompt = process.argv.slice(2).join(" ");
 if (prompt) {
   const settled = await (await root.submit({ type: "input", content: prompt }, context)).wait(context);
@@ -32,6 +33,15 @@ if (prompt) {
   } else {
     console.error("unanswered:", settled);
   }
+} else {
+  // Daemon: stay up until stopped so sleeping/pending tasks keep running.
+  console.log(`winston up (model ${config.model})`);
+  const keepAlive = setInterval(() => {}, 1 << 30);
+  await new Promise<void>((done) => {
+    process.once("SIGTERM", done);
+    process.once("SIGINT", done);
+  });
+  clearInterval(keepAlive);
 }
 
 await harness.close(context);

@@ -1,0 +1,15 @@
+[Unit]
+Description=winston agent
+
+[Service]
+Type=simple
+WorkingDirectory=%h/winston
+Environment=WINSTON_DATA_DIR=%h/winston/data
+EnvironmentFile=%h/winston/env
+ExecStart=%h/winston/current/bin/node %h/winston/current/src/main.ts
+Restart=on-failure
+RestartSec=10
+SyslogIdentifier=winston
+
+[Install]
+WantedBy=default.target

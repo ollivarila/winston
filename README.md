@@ -18,3 +18,9 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_DATA_DIR`   | `./data` (SQLite storage)                 |
 | `WINSTON_WORKSPACE`  | `$WINSTON_DATA_DIR/workspace` (agent cwd) |
 | `WINSTON_MODEL`      | `deepseek/deepseek-v4.1-flash-1017`       |
+
+## Deploy
+
+Manual `workflow_dispatch` of CI deploys to the server over SSH via a jump host. Repo secrets: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+
+One-time on the server: create `~/winston/env` (mode 600) with `OPENROUTER_API_KEY=...`. The service won't start without it.

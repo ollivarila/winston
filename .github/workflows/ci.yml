@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      # Self-contained bundle: zeus has no usable Node, so ship the runner's binary.
+      - name: Bundle
+        run: |
+          rm -rf node_modules && pnpm install --frozen-lockfile --prod
+          mkdir -p bundle/bin
+          cp "$(command -v node)" bundle/bin/node
+          cp -r src package.json node_modules bundle/
+          tar -czf winston.tar.gz -C bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winston-bundle
+          path: winston.tar.gz
+          retention-days: 7
+
+  # Prototype: deploy is manual-only (workflow_dispatch), like saunamon.
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    env:
+      RELEASE: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: winston-bundle
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cat >> ~/.ssh/config <<EOF
+          Host vps
+            HostName ${{ secrets.VPS_HOST }}
+            User ${{ secrets.VPS_SSH_USER }}
+            Port ${{ secrets.VPS_SSH_PORT }}
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking accept-new
+
+          Host home
+            HostName ${{ secrets.HOME_WG_IP }}
+            User ${{ secrets.HOME_SSH_USER }}
+            IdentityFile ~/.ssh/deploy_key
+            ProxyJump vps
+            StrictHostKeyChecking accept-new
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Upload release
+        run: |
+          ssh home "mkdir -p ~/winston/releases/$RELEASE ~/winston/data ~/.config/systemd/user"
+          scp winston.tar.gz home:winston/releases/$RELEASE.tar.gz
+          ssh home "tar -xzf ~/winston/releases/$RELEASE.tar.gz -C ~/winston/releases/$RELEASE && rm ~/winston/releases/$RELEASE.tar.gz"
+
+      - name: Swap release and restart
+        run: |
+          scp deploy/winston.service home:.config/systemd/user/winston.service
+          ssh home "ln -sfn ~/winston/releases/$RELEASE ~/winston/current.tmp && mv -T ~/winston/current.tmp ~/winston/current"
+          ssh home 'export XDG_RUNTIME_DIR="/run/user/$(id -u)" && systemctl --user daemon-reload && systemctl --user enable winston && systemctl --user restart winston'
+          # Keep the 5 newest releases.
+          ssh home 'cd ~/winston/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
