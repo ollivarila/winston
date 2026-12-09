@@ -16,6 +16,6 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 ## Conventions
 
-- Public repo: never commit environment details (hostnames, IPs, ports, usernames, keys, absolute paths, personal info). Deploy config comes from GHA secrets, runtime config from env vars. Check new files for these before committing.
+- Public repo: never commit environment details (IPs, domains, ports, usernames, keys, absolute paths, personal info; short hostnames are fine). Deploy config comes from GHA secrets, runtime config from env vars. Check new files for these before committing.
 
 - Tests colocated: `src/foo.test.ts`. Only test tricky logic.
