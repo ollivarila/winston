@@ -6,7 +6,7 @@ Durable personal agent on zeus, built on [pi-durable](https://github.com/earendi
 
 ```sh
 pnpm install
-OPENROUTER_API_KEY=... pnpm start "hello"   # one-shot prompt
+pnpm start   # runs the daemon; reads .env
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
@@ -18,6 +18,8 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_DATA_DIR`   | `./data` (SQLite storage)                 |
 | `WINSTON_WORKSPACE`  | `$WINSTON_DATA_DIR/workspace` (agent cwd) |
 | `WINSTON_MODEL`      | `deepseek/deepseek-v4.1-flash-1017`       |
+| `DISCORD_BOT_TOKEN`  | unset (Discord producer off)              |
+| `DISCORD_CHANNEL_ID` | unset (Discord producer off)              |
 
 ## Deploy
 

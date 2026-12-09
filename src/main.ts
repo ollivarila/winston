@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
-import { AssistantEntry } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { loadConfig } from "./config.ts";
+import { InMemoryBus } from "./events.ts";
+import { startGateway } from "./gateway.ts";
+import { loadDiscordConfig, startDiscordProducer } from "./producers/discord.ts";
 import { openWinston } from "./winston.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -22,26 +24,20 @@ const root = await harness.root(context, {
 });
 harness.resume();
 
-// Temporary: one-shot prompt from argv until an input channel exists. Local dev only:
-// storage allows one writer, so never run this against the daemon's data dir.
-const prompt = process.argv.slice(2).join(" ");
-if (prompt) {
-  const settled = await (await root.submit({ type: "input", content: prompt }, context)).wait(context);
-  if (settled.status === "done" && settled.type === "input") {
-    const answer = await root.commit((tx) => tx.entry(AssistantEntry, settled.answer), context);
-    console.log(answer?.model?.[0]);
-  } else {
-    console.error("unanswered:", settled);
-  }
-} else {
-  // Daemon: stay up until stopped so sleeping/pending tasks keep running.
-  console.log(`winston up (model ${config.model})`);
-  const keepAlive = setInterval(() => {}, 1 << 30);
-  await new Promise<void>((done) => {
-    process.once("SIGTERM", done);
-    process.once("SIGINT", done);
-  });
-  clearInterval(keepAlive);
-}
+// Stay up until stopped so events and sleeping/pending tasks keep running.
+// In-process bus for now; producers will move out once a real bus exists.
+const bus = new InMemoryBus();
+const gateway = startGateway({ bus, conversation: root, storage }, context);
+const discord = loadDiscordConfig();
+const stopDiscord = discord ? await startDiscordProducer(discord, bus) : undefined;
+console.log(`winston up (model ${config.model})`);
+const keepAlive = setInterval(() => {}, 1 << 30);
+await new Promise<void>((done) => {
+  process.once("SIGTERM", done);
+  process.once("SIGINT", done);
+});
+clearInterval(keepAlive);
+await stopDiscord?.();
+await gateway.stop();
 
 await harness.close(context);

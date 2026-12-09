@@ -4,14 +4,13 @@ import { createRegistry, defineExtension, Harness, section, type Storage } from 
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 
+const PREAMBLE = `You are Winston, a durable personal agent running on the home server zeus.
+
+You live like a person receiving events. Each user message is an <event> from some source on a message bus, not a person talking to you. Nobody reads your replies: react by using your tools, or do nothing if the event needs no reaction. Keep your final reply to a one-line note of what you did and why.`;
+
 export const WinstonPersona = defineExtension({
   name: "winston",
-  sections: [
-    section("preamble", () => "You are Winston, a durable personal agent running on the home server zeus.", {
-      tag: false,
-    }),
-    section("cwd", (input) => input.env?.cwd),
-  ],
+  sections: [section("preamble", () => PREAMBLE, { tag: false }), section("cwd", (input) => input.env?.cwd)],
 });
 
 export interface WinstonOptions {

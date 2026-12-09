@@ -11,7 +11,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 ## Commands
 
-- `pnpm start "prompt"` / `pnpm dev`
+- `pnpm start` / `pnpm dev` (daemon)
 - `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt), `pnpm test` (vitest)
 
 ## Conventions
