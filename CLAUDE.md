@@ -1,0 +1,19 @@
+# winston
+
+Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep tests minimal.
+
+## Stack
+
+- TypeScript run directly by Node 24 (type stripping, no build). Use `.ts` import extensions, erasable syntax only.
+- Harness: `@earendil-works/pi-durable` (experimental, API changes between releases; check `node_modules/@earendil-works/pi-durable/README.md`).
+- Inference: OpenRouter via `@earendil-works/pi-ai` (`OPENROUTER_API_KEY`).
+- Storage: SQLite in `$WINSTON_DATA_DIR`. One writer process at a time.
+
+## Commands
+
+- `pnpm start "prompt"` / `pnpm dev`
+- `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt), `pnpm test` (vitest)
+
+## Conventions
+
+- Tests colocated: `src/foo.test.ts`. Only test tricky logic.
