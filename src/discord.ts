@@ -9,10 +9,10 @@ export type DiscordConfig = {
   readonly channelId: string;
 };
 
-/** Undefined, and Discord off, unless both variables are set. */
-export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): DiscordConfig | undefined => {
+export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): DiscordConfig => {
   const { DISCORD_BOT_TOKEN: token, DISCORD_CHANNEL_ID: channelId } = env;
-  return token && channelId ? { token, channelId } : undefined;
+  if (!token || !channelId) throw new Error("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID are required");
+  return { token, channelId };
 };
 
 export type Discord = {

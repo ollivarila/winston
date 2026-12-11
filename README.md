@@ -18,8 +18,8 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_DATA_DIR`   | `./data` (SQLite storage)                 |
 | `WINSTON_WORKSPACE`  | `$WINSTON_DATA_DIR/workspace` (agent cwd) |
 | `WINSTON_MODEL`      | `deepseek/deepseek-v4.1-flash-1017`       |
-| `DISCORD_BOT_TOKEN`  | unset (Discord producer off)              |
-| `DISCORD_CHANNEL_ID` | unset (Discord producer off)              |
+| `DISCORD_BOT_TOKEN`  | required                                  |
+| `DISCORD_CHANNEL_ID` | required                                  |
 
 ## Deploy
 
