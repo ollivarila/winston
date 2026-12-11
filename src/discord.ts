@@ -4,34 +4,34 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import type { EventPublisher, WinstonEvent } from "./events.ts";
 
-export interface DiscordConfig {
+export type DiscordConfig = {
   readonly token: string;
   readonly channelId: string;
-}
+};
 
 /** Undefined, and Discord off, unless both variables are set. */
-export function loadDiscordConfig(env: NodeJS.ProcessEnv = process.env): DiscordConfig | undefined {
+export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): DiscordConfig | undefined => {
   const { DISCORD_BOT_TOKEN: token, DISCORD_CHANNEL_ID: channelId } = env;
   return token && channelId ? { token, channelId } : undefined;
-}
+};
 
-export interface Discord {
+export type Discord = {
   readonly client: Client;
   readonly channelId: string;
-}
+};
 
 /** Logs in. Needs the privileged Message Content intent enabled for the bot in the Discord developer portal. */
-export async function connectDiscord({ token, channelId }: DiscordConfig): Promise<Discord> {
+export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promise<Discord> => {
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   });
   client.once(Events.ClientReady, (ready) => console.log(`discord: logged in as ${ready.user.tag}`));
   await client.login(token);
   return { client, channelId };
-}
+};
 
 /** Producer: forwards messages posted in the channel as `discord.message` events. Messages from bots are skipped. */
-export function forwardDiscordMessages({ client, channelId }: Discord, publisher: EventPublisher): void {
+export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher: EventPublisher): void => {
   client.on(Events.MessageCreate, async (message) => {
     if (message.channelId !== channelId || message.author.bot) return;
     try {
@@ -41,10 +41,10 @@ export function forwardDiscordMessages({ client, channelId }: Discord, publisher
       console.error(`discord: failed to publish message ${message.id}`, error);
     }
   });
-}
+};
 
 /** Lets the agent post to the channel, optionally as a reply to one of its messages. */
-export function createDiscordExtension({ client, channelId }: Discord): Extension {
+export const createDiscordExtension = ({ client, channelId }: Discord): Extension => {
   const send = defineTool({
     name: "discord_send",
     description:
@@ -79,9 +79,9 @@ export function createDiscordExtension({ client, channelId }: Discord): Extensio
       ),
     ],
   });
-}
+};
 
-function toEvent(message: Message): WinstonEvent {
+const toEvent = (message: Message): WinstonEvent => {
   return {
     id: message.id,
     source: "discord",
@@ -94,4 +94,4 @@ function toEvent(message: Message): WinstonEvent {
       attachments: message.attachments.map((attachment) => ({ name: attachment.name, url: attachment.url })),
     },
   };
-}
+};

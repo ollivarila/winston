@@ -3,27 +3,27 @@ import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationHandle, EntryRecord, Storage } from "@earendil-works/pi-durable";
 import type { MessageBus, WinstonEvent } from "./events.ts";
 
-export interface Gateway {
+export type Gateway = {
   /** Resolves once every reaction started so far has settled and been logged. */
   settled(): Promise<void>;
   /** Unsubscribes and stops waiting on running reactions. */
   stop(): Promise<void>;
-}
+};
 
 export const EVENT_ENTRY_KIND = "winston.event";
 
-export interface GatewayOptions {
+export type GatewayOptions = {
   readonly bus: MessageBus;
   readonly conversation: Pick<ConversationHandle, "submit">;
   /** For reading the answer of a settled run; read-only. */
   readonly storage: Pick<Storage, "entry">;
-}
+};
 
 /**
  * Feeds bus events into a conversation. Each event is durably admitted before it is acknowledged, and keyed by
  * `source:id`, so a redelivered event is never answered twice.
  */
-export function startGateway({ bus, conversation, storage }: GatewayOptions, context: Context): Gateway {
+export const startGateway = ({ bus, conversation, storage }: GatewayOptions, context: Context): Gateway => {
   const inFlight = new Set<Promise<void>>();
   // Stopping cancels only the waits for logging; the runs themselves are durable and resume on restart.
   const stopped = new AbortController();
@@ -67,17 +67,17 @@ export function startGateway({ bus, conversation, storage }: GatewayOptions, con
       await Promise.all(inFlight);
     },
   };
-}
+};
 
-function formatEvent(event: WinstonEvent): string {
+const formatEvent = (event: WinstonEvent): string => {
   const header = `<event source="${event.source}" type="${event.type}" id="${event.id}" time="${event.time}">`;
   const body = event.data === undefined ? "" : `\n${JSON.stringify(event.data, null, 2)}\n`;
   return `${header}${body}</event>`;
-}
+};
 
-function answerText(messages: EntryRecord["model"]): string {
+const answerText = (messages: EntryRecord["model"]): string => {
   return (messages ?? [])
     .flatMap((message) => (message.role === "assistant" ? [contentText(message.content, " ")] : []))
     .join(" ")
     .trim();
-}
+};

@@ -1,15 +1,15 @@
 import { join, resolve } from "node:path";
 import type { SshTarget } from "@earendil-works/pi-env";
 
-export interface Config {
+export type Config = {
   readonly dataDir: string;
   readonly workspace: string;
   readonly model: string;
   /** Tools run as another user over SSH when set; otherwise in this process's user (dev only). */
   readonly sandbox?: SshTarget;
-}
+};
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const dataDir = resolve(env.WINSTON_DATA_DIR ?? "data");
   const model = env.WINSTON_MODEL ?? "deepseek/deepseek-v4.1-flash-1017";
   const host = env.WINSTON_SANDBOX_HOST;
@@ -33,4 +33,4 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       hostKeyAlias: "winston-sandbox",
     },
   };
-}
+};

@@ -20,18 +20,18 @@ export const WinstonPersona = defineExtension({
   sections: [section("preamble", () => PREAMBLE, { tag: false }), section("cwd", (input) => input.env?.cwd)],
 });
 
-export interface WinstonOptions {
+export type WinstonOptions = {
   readonly storage: Storage;
   readonly models: Models;
   /** Builds the environment tools run in, from the conversation's cwd. */
   readonly env: (cwd: string | undefined) => ExecutionEnv;
   readonly extensions?: readonly Extension[];
-}
+};
 
-export async function openWinston(
+export const openWinston = async (
   { storage, models, env, extensions = [] }: WinstonOptions,
   context: Context,
-): Promise<Harness> {
+): Promise<Harness> => {
   const registry = createRegistry();
   registry.install(CodingTools);
   registry.install(WinstonPersona);
@@ -46,4 +46,4 @@ export async function openWinston(
     },
     context,
   );
-}
+};
