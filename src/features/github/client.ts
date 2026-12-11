@@ -96,7 +96,8 @@ export class Github {
   private async onlyInstallation(auth: string): Promise<number> {
     const installations = (await this.request(`/app/installations`, auth)) as { id: number }[];
     const [only] = installations;
-    if (installations.length !== 1 || !only) {
+    if (!only) throw new Error("App is not installed anywhere; install it on the repos winston may use");
+    if (installations.length > 1) {
       throw new Error(`App has ${installations.length} installations; set GITHUB_INSTALLATION_ID`);
     }
     return only.id;
