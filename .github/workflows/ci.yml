@@ -3,9 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   ci:
     runs-on: ubuntu-latest
     steps:
@@ -37,9 +48,11 @@ jobs:
 
   # Prototype: deploy is manual-only (workflow_dispatch), like saunamon.
   deploy:
-    needs: ci
+    needs: [gitleaks, ci]
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Deploy secrets live in this environment, restricted to main, so PR runs cannot read them.
+    environment: production
     env:
       RELEASE: ${{ github.sha }}
     steps:

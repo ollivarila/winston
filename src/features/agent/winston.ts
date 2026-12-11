@@ -14,7 +14,13 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import {
+  type BashPrepare,
+  createBashTool,
+  createEditTool,
+  createReadTool,
+  createWriteTool,
+} from "@earendil-works/pi-durable/tools";
 
 const PREAMBLE = `You are Winston, a durable personal agent running on the home server zeus.
 
@@ -39,19 +45,27 @@ export type WinstonOptions = {
   /** Builds the environment tools run in, from the conversation's cwd. */
   readonly env: (cwd: string | undefined) => ExecutionEnv;
   readonly extensions: readonly Extension[];
+  /** Runs before every bash command, e.g. to add credentials to its env. */
+  readonly prepareBash: BashPrepare;
   readonly onReport: HarnessOptions["onReport"];
 };
 
 /** Opens storage, the harness and the root conversation, and resumes pending work. */
 export const startWinston = async (
-  { dataDir, model, workspace, env, extensions, onReport }: WinstonOptions,
+  { dataDir, model, workspace, env, extensions, prepareBash, onReport }: WinstonOptions,
   context: Context,
 ): Promise<Winston> => {
   const models = createModels();
   models.setProvider(openrouterProvider()); // reads OPENROUTER_API_KEY
 
   const registry = createRegistry();
-  registry.install(CodingTools);
+  // pi-durable's CodingTools, with our bash hook.
+  registry.install(
+    defineExtension({
+      name: "coding-tools",
+      tools: [createReadTool(), createWriteTool(), createEditTool(), createBashTool({ prepare: prepareBash })],
+    }),
+  );
   registry.install(WinstonPersona);
   for (const extension of extensions) registry.install(extension);
 

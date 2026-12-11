@@ -4,6 +4,9 @@ import { startWinston } from "./features/agent/winston.ts";
 import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "./features/discord/discord.ts";
 import { InMemoryBus } from "./features/events/bus.ts";
 import { startGateway } from "./features/events/gateway.ts";
+import { Github } from "./features/github/client.ts";
+import { createGithubExtension, githubBashPrepare } from "./features/github/extension.ts";
+import { startGithubPoller } from "./features/github/poller.ts";
 import { createObservabilityExtension, logReport } from "./features/observability/extension.ts";
 import { openToolEnv } from "./features/sandbox/tool-env.ts";
 import { log } from "./shared/log.ts";
@@ -23,13 +26,19 @@ const config = loadConfig();
 // Disposed in reverse order on exit, or if a later step fails.
 await using toolEnv = openToolEnv(config.sandbox);
 await using discord = await connectDiscord(config.discord);
+const github = new Github(config.github);
 await using winston = await startWinston(
   {
     dataDir: config.dataDir,
     model: config.model,
     workspace: config.sandbox.workspace,
     env: toolEnv.create,
-    extensions: [createObservabilityExtension(), createDiscordExtension(discord)],
+    extensions: [
+      createObservabilityExtension(),
+      createDiscordExtension(discord),
+      createGithubExtension(config.github.sourceRepo),
+    ],
+    prepareBash: githubBashPrepare(github.tokens),
     onReport: logReport,
   },
   context,
@@ -39,6 +48,7 @@ const bus = new InMemoryBus();
 await using _gateway = startGateway({ bus, conversation: winston.root, storage: winston.storage }, context);
 // Producers start last: the in-process bus drops events published before the gateway subscribes.
 forwardDiscordMessages(discord, bus);
+using _githubPoller = startGithubPoller(github, bus);
 log.info("winston.up", { model: config.model });
 
 await untilStopped();

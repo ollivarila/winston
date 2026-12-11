@@ -13,22 +13,37 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 
 ## Config (env)
 
-| Var                    | Default                                   |
-| ---------------------- | ----------------------------------------- |
-| `OPENROUTER_API_KEY`   | required                                  |
-| `WINSTON_DATA_DIR`     | `./data` (SQLite storage)                 |
-| `WINSTON_SANDBOX_HOST` | required (tools run over SSH there)       |
-| `WINSTON_SANDBOX_USER` | SSH default                               |
-| `WINSTON_SANDBOX_PORT` | SSH default                               |
-| `WINSTON_SANDBOX_KEY`  | `$WINSTON_DATA_DIR/ssh/id_ed25519`        |
-| `WINSTON_WORKSPACE`    | required (agent cwd, path on the sandbox) |
-| `WINSTON_MODEL`        | `deepseek/deepseek-v4.1-flash-1017`       |
-| `DISCORD_BOT_TOKEN`    | required                                  |
-| `DISCORD_CHANNEL_ID`   | required                                  |
+| Var                      | Default                                                   |
+| ------------------------ | --------------------------------------------------------- |
+| `OPENROUTER_API_KEY`     | required                                                  |
+| `WINSTON_DATA_DIR`       | `./data` (SQLite storage)                                 |
+| `WINSTON_SANDBOX_HOST`   | required (tools run over SSH there)                       |
+| `WINSTON_SANDBOX_USER`   | SSH default                                               |
+| `WINSTON_SANDBOX_PORT`   | SSH default                                               |
+| `WINSTON_SANDBOX_KEY`    | `$WINSTON_DATA_DIR/ssh/id_ed25519`                        |
+| `WINSTON_WORKSPACE`      | required (agent cwd, path on the sandbox)                 |
+| `WINSTON_MODEL`          | `deepseek/deepseek-v4.1-flash-1017`                       |
+| `DISCORD_BOT_TOKEN`      | required                                                  |
+| `DISCORD_CHANNEL_ID`     | required                                                  |
+| `GITHUB_APP_ID`          | required                                                  |
+| `GITHUB_TRUSTED_LOGIN`   | required; whose PR comments and reviews count             |
+| `GITHUB_APP_PRIVATE_KEY` | `$WINSTON_DATA_DIR/github/app.pem`                        |
+| `GITHUB_INSTALLATION_ID` | the App's only installation                               |
+| `GITHUB_POLL_REPOS`      | every repo of the installation                            |
+| `WINSTON_SOURCE_REPO`    | unset; `owner/name` of winston's own repo, for his prompt |
+
+## GitHub
+
+See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
+
+1. Create a GitHub App (no webhook). Repository permissions: Contents write, Pull requests write, Checks read, Commit statuses read. Nothing else, in particular not Workflows.
+2. Install it on the repos winston may work on ("only select repositories"). Put its private key at `GITHUB_APP_PRIVATE_KEY` (mode 600, harness user) and set the `GITHUB_*` vars in the env file.
+3. Install `gh` for the sandbox user.
+4. Each installed repo: protect the default branch (PR, 1 approval, CI green, no bypass) and keep secrets out of reach of PR runs. For this repo: create environment `production` limited to `main` (optionally with a required reviewer) and move the deploy secrets into it.
 
 ## Deploy
 
-Manual `workflow_dispatch` of CI deploys to the server over SSH via a jump host. Repo secrets: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+Manual `workflow_dispatch` of CI deploys to the server over SSH via a jump host. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
 Grafana dashboard: `deploy/grafana/winston-logs.json`, in the dashboard schema v2. Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
 

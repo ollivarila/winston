@@ -1,4 +1,5 @@
 import { type DiscordConfig, loadDiscordConfig } from "./features/discord/discord.ts";
+import { type GithubConfig, loadGithubConfig } from "./features/github/config.ts";
 import { loadSandboxConfig, type SandboxConfig } from "./features/sandbox/config.ts";
 import { loadDataDir } from "./shared/data-dir.ts";
 
@@ -7,6 +8,7 @@ export type Config = {
   readonly model: string;
   readonly sandbox: SandboxConfig;
   readonly discord: DiscordConfig;
+  readonly github: GithubConfig;
 };
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
@@ -16,5 +18,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     model: env.WINSTON_MODEL ?? "deepseek/deepseek-v4.1-flash-1017",
     sandbox: loadSandboxConfig(dataDir, env),
     discord: loadDiscordConfig(env),
+    github: loadGithubConfig(dataDir, env),
   };
 };
