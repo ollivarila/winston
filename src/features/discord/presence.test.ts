@@ -9,8 +9,7 @@ describe("describeCall", () => {
   it("prefers the command, on one line, clipped", () => {
     expect(describeCall("bash", { command: "pnpm\n  test" }, true)).toBe("bash pnpm test");
     const long = describeCall("bash", { command: "x".repeat(200) }, true);
-    expect(long.length).toBeLessThanOrEqual(6 + 48);
-    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe(`bash ${"x".repeat(47)}…`);
   });
 
   it("falls back to the tool name when there is nothing to show", () => {

@@ -1,10 +1,18 @@
 import { createHash } from "node:crypto";
-import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
+import {
+  defineExtension,
+  defineTool,
+  type Extension,
+  GenerationTask,
+  hook,
+  section,
+  ToolTask,
+} from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
-import { clientSink, createPresenceExtension } from "../presence/presence.ts";
+import { clientSink, describeCall, presenceFor } from "./presence.ts";
 
 export type DiscordConfig = {
   readonly token: string;
@@ -22,6 +30,14 @@ export type Discord = AsyncDisposable & {
   readonly channelId: string;
   /** Clears the bot's status when the connection is torn down. */
   readonly presence: { reset(): void };
+};
+
+/** What the status shows while the agent works; see `createDiscordExtension`. */
+export type PresenceOptions = {
+  /** Shown while nothing is running. Without it the bot just shows as online. */
+  readonly idle?: string;
+  /** Show the tool's command or path next to its name. */
+  readonly showDetail?: boolean;
 };
 
 /** Logs in. Needs the privileged Message Content intent enabled for the bot in the Discord developer portal. */
@@ -52,8 +68,18 @@ export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher
   });
 };
 
-/** Lets the agent post to the channel, optionally as a reply to one of its messages. */
-export const createDiscordExtension = ({ client, channelId }: Discord): Extension => {
+/**
+ * Lets the agent post to the channel, optionally as a reply to one of its messages, and keeps the bot's status in step
+ * with what the agent is doing: "Thinking…" while a generation runs, the tool name while a tool call runs, and the idle
+ * text otherwise.
+ *
+ * Hooks only observe, and a failing presence update is logged rather than thrown: presence must never fail a run.
+ * Concurrent calls are counted, so a call cut off by a restart leaves a stale label at worst, not a stuck one.
+ */
+export const createDiscordExtension = (
+  { client, channelId }: Discord,
+  { idle, showDetail = false }: PresenceOptions = {},
+): Extension => {
   const send = defineTool({
     name: "discord_send",
     description:
@@ -77,6 +103,23 @@ export const createDiscordExtension = ({ client, channelId }: Discord): Extensio
       return { output: [{ type: "text", text: `Sent message ${sent.id}` }] };
     },
   });
+  const sink = clientSink(client);
+  let generations = 0;
+  let tools = 0;
+  let current: string | undefined;
+
+  const set = (data: ReturnType<typeof presenceFor>): void => {
+    void Promise.resolve(sink.setActivity(data)).catch((error: unknown) =>
+      log.warn("discord.presence_failed", { error }),
+    );
+  };
+
+  const show = (): void => {
+    if (tools > 0) set(presenceFor("online", current ?? "a tool call"));
+    else if (generations > 0) set(presenceFor("online", "Thinking…"));
+    else set(presenceFor(idle === undefined ? "online" : "idle", idle));
+  };
+
   return defineExtension({
     name: "discord",
     tools: [send],
@@ -87,13 +130,36 @@ export const createDiscordExtension = ({ client, channelId }: Discord): Extensio
           "discord.message events are people writing to you. Answer them with discord_send when a reply is warranted; your final reply is not shown to them.",
       ),
     ],
+    hooks: [
+      hook(GenerationTask, {
+        beforeRequest: () => {
+          generations += 1;
+          show();
+          return undefined;
+        },
+        afterResponse: () => {
+          generations = Math.max(0, generations - 1);
+          show();
+          return undefined;
+        },
+      }),
+      hook(ToolTask, {
+        beforeTool: (call) => {
+          tools += 1;
+          current = describeCall(call.name, call.arguments, showDetail);
+          show();
+          return undefined;
+        },
+        afterTool: () => {
+          tools = Math.max(0, tools - 1);
+          if (tools === 0) current = undefined;
+          show();
+          return undefined;
+        },
+      }),
+    ],
   });
 };
-
-/** Shows what the agent is doing in the bot's Discord status. */
-/** Shows what the agent is doing in the bot's Discord status. */
-export const createDiscordPresenceExtension = (discord: Discord): ReturnType<typeof createPresenceExtension> =>
-  createPresenceExtension({ sink: clientSink(discord.client), idle: "Waiting for an event" });
 
 const toEvent = (message: Message): WinstonEvent => {
   return {

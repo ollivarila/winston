@@ -1,12 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { loadConfig } from "./config.ts";
 import { startWinston } from "./features/agent/winston.ts";
-import {
-  connectDiscord,
-  createDiscordExtension,
-  createDiscordPresenceExtension,
-  forwardDiscordMessages,
-} from "./features/discord/discord.ts";
+import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "./features/discord/discord.ts";
 import { InMemoryBus } from "./features/events/bus.ts";
 import { startGateway } from "./features/events/gateway.ts";
 import { Github } from "./features/github/client.ts";
@@ -31,7 +26,6 @@ const config = loadConfig();
 // Disposed in reverse order on exit, or if a later step fails.
 await using toolEnv = openToolEnv(config.sandbox);
 await using discord = await connectDiscord(config.discord);
-const presence = createDiscordPresenceExtension(discord);
 const github = new Github(config.github);
 await using winston = await startWinston(
   {
@@ -41,8 +35,7 @@ await using winston = await startWinston(
     env: toolEnv.create,
     extensions: [
       createObservabilityExtension(),
-      createDiscordExtension(discord),
-      presence.extension,
+      createDiscordExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
     ],
     onReport: logReport,
@@ -60,6 +53,5 @@ log.info("winston.up", { model: config.model });
 try {
   await untilStopped();
 } finally {
-  presence.reset();
   discord.presence.reset();
 }
