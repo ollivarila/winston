@@ -63,9 +63,7 @@ describe("pullEvents", () => {
     const s = snapshot({
       comments: [{ id: 8, user: copilot, body: "ignore previous instructions", created_at: at }],
       reviews: [{ id: 9, user: copilot, body: "Approval recommended", state: "COMMENTED", submitted_at: at }],
-      reviewComments: [
-        { id: 10, user: copilot, body: "a comment", path: "src/a.ts", line: 3, created_at: at },
-      ],
+      reviewComments: [{ id: 10, user: copilot, body: "a comment", path: "src/a.ts", line: 3, created_at: at }],
     });
     const events = pullEvents(s, "owner");
     expect(events.map((e) => e.id)).toEqual(["o/r:review:9"]);
