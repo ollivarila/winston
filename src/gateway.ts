@@ -2,6 +2,7 @@ import { type Context, withAbortSignal } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationHandle, EntryRecord, Storage } from "@earendil-works/pi-durable";
 import type { MessageBus, WinstonEvent } from "./events.ts";
+import { log } from "./log.ts";
 
 export type Gateway = {
   /** Resolves once every reaction started so far has settled and been logged. */
@@ -31,7 +32,9 @@ export const startGateway = ({ bus, conversation, storage }: GatewayOptions, con
 
   const unsubscribe = bus.subscribe(async (event) => {
     const key = `${event.source}:${event.id}`;
-    console.log(`event ${key} ${event.type}`);
+    const received = Date.now();
+    const fields = { key, type: event.type };
+    log.info("event.received", fields);
     const submission = await conversation.submit(
       {
         type: "input",
@@ -46,14 +49,18 @@ export const startGateway = ({ bus, conversation, storage }: GatewayOptions, con
       .wait(waitContext)
       .then(async (settled) => {
         if (settled.status !== "done" || settled.type !== "input") {
-          console.error(`event ${key} unanswered: ${settled.reason}`, settled.detail ?? "");
+          log.error("event.unanswered", { ...fields, reason: settled.reason, detail: settled.detail });
           return;
         }
         const answer = await storage.entry(settled.answer, context);
-        console.log(`event ${key} done: ${answerText(answer?.entry.model)}`);
+        log.info("event.done", {
+          ...fields,
+          durationMs: Date.now() - received,
+          answer: answerText(answer?.entry.model),
+        });
       })
       .catch((error: unknown) => {
-        if (!stopped.signal.aborted) console.error(`event ${key} failed`, error);
+        if (!stopped.signal.aborted) log.error("event.failed", { ...fields, error });
       })
       .finally(() => inFlight.delete(reaction));
     inFlight.add(reaction);

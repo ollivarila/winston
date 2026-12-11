@@ -79,18 +79,18 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Winston Logs",
+  "title": "Winston",
   "uid": "winston-logs",
-  "version": 1,
+  "version": 2,
   "weekStart": "",
   "panels": [
     {
       "id": 1,
       "type": "stat",
-      "title": "Log lines",
+      "title": "Events",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 3,
         "x": 0,
         "y": 0
       },
@@ -105,7 +105,7 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"}[$__range]))",
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.received\"` [$__range])) or vector(0)",
           "queryType": "instant"
         }
       ],
@@ -115,15 +115,56 @@
         },
         "colorMode": "value",
         "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
       }
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Errors",
+      "title": "Model calls",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 3,
+        "x": 3,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Tool calls",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
         "x": 6,
         "y": 0
       },
@@ -138,7 +179,44 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |~ \"(?i)error|unanswered|exception\"[$__range])) or vector(0)",
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"tool.result\"` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Tool errors",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 9,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"tool.result\"` | json ok | ok=\"false\" [$__range])) or vector(0)",
           "queryType": "instant"
         }
       ],
@@ -169,12 +247,12 @@
       }
     },
     {
-      "id": 3,
+      "id": 5,
       "type": "stat",
-      "title": "Starts",
+      "title": "Errors",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 3,
         "x": 12,
         "y": 0
       },
@@ -189,7 +267,7 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= \"winston up\" [$__range])) or vector(0)",
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |~ `\"level\":\"error\"|(?i)uncaught|exception` [$__range])) or vector(0)",
           "queryType": "instant"
         }
       ],
@@ -199,16 +277,111 @@
         },
         "colorMode": "value",
         "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
       }
     },
     {
-      "id": 4,
+      "id": 6,
+      "type": "stat",
+      "title": "Model cost",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 15,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json costUsd | unwrap costUsd | __error__=\"\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 4
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Starts",
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 18,
+        "y": 0
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"winston.up\"` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
       "type": "stat",
       "title": "Service failures",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 3,
+        "x": 21,
         "y": 0
       },
       "datasource": {
@@ -253,12 +426,12 @@
       }
     },
     {
-      "id": 5,
+      "id": 9,
       "type": "timeseries",
-      "title": "Log volume",
+      "title": "Activity",
       "gridPos": {
         "h": 8,
-        "w": 24,
+        "w": 12,
         "x": 0,
         "y": 4
       },
@@ -273,8 +446,8 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"}[$__interval]))",
-          "legendFormat": "all"
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.received\"` [$__interval])) or vector(0)",
+          "legendFormat": "events"
         },
         {
           "refId": "B",
@@ -282,8 +455,26 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |~ \"(?i)error|unanswered|exception\"[$__interval]))",
-          "legendFormat": "errors"
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` [$__interval])) or vector(0)",
+          "legendFormat": "model calls"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"tool.result\"` [$__interval])) or vector(0)",
+          "legendFormat": "tool calls"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |~ `\"level\":\"(warn|error)\"|(?i)uncaught|exception` [$__interval])) or vector(0)",
+          "legendFormat": "warnings + errors"
         }
       ],
       "fieldConfig": {
@@ -293,23 +484,7 @@
             "fillOpacity": 60
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "errors"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
-                }
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": {
@@ -319,14 +494,259 @@
       }
     },
     {
-      "id": 6,
+      "id": 10,
+      "type": "timeseries",
+      "title": "Tool calls by tool",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum by (tool) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"tool.result\"` | json tool [$__interval]))",
+          "legendFormat": "{{tool}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Tokens",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json inputTokens | unwrap inputTokens | __error__=\"\" [$__interval]))",
+          "legendFormat": "input"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json cacheReadTokens | unwrap cacheReadTokens | __error__=\"\" [$__interval]))",
+          "legendFormat": "cache read"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json outputTokens | unwrap outputTokens | __error__=\"\" [$__interval]))",
+          "legendFormat": "output"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Model cost",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum by (model) (sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json model, costUsd | unwrap costUsd | __error__=\"\" [$__interval]))",
+          "legendFormat": "{{model}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Event latency (received \u2192 answered)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "quantile_over_time(0.5, {host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.done\"` | json durationMs | unwrap durationMs | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.done\"` | json durationMs | unwrap durationMs | __error__=\"\" [$__interval]) by ()",
+          "legendFormat": "max"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Tool duration p95",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "quantile_over_time(0.95, {host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"tool.result\"` | json tool, durationMs | unwrap durationMs | __error__=\"\" [$__interval]) by (tool)",
+          "legendFormat": "{{tool}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 15,
       "type": "logs",
       "title": "winston logs",
       "gridPos": {
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 12
+        "y": 28
       },
       "datasource": {
         "type": "loki",
@@ -351,14 +771,14 @@
       }
     },
     {
-      "id": 7,
+      "id": 16,
       "type": "logs",
-      "title": "Errors",
+      "title": "Warnings and errors",
       "gridPos": {
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 38
       },
       "datasource": {
         "type": "loki",
@@ -371,7 +791,7 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "{host=\"$host\", syslog_identifier=\"winston\"} |~ \"(?i)error|unanswered|exception\""
+          "expr": "{host=\"$host\", syslog_identifier=\"winston\"} |~ `\"level\":\"(warn|error)\"|(?i)uncaught|exception`"
         }
       ],
       "options": {
@@ -383,14 +803,14 @@
       }
     },
     {
-      "id": 8,
+      "id": 17,
       "type": "logs",
       "title": "Service lifecycle (systemd)",
       "gridPos": {
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 32
+        "y": 48
       },
       "datasource": {
         "type": "loki",

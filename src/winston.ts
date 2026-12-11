@@ -14,6 +14,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import type { Config } from "./config.ts";
+import { createObservabilityExtension, logReport } from "./observability.ts";
 import { openToolEnv } from "./sandbox.ts";
 
 const PREAMBLE = `You are Winston, a durable personal agent running on the home server zeus.
@@ -45,12 +46,13 @@ export const startWinston = async (
   const registry = createRegistry();
   registry.install(CodingTools);
   registry.install(WinstonPersona);
+  registry.install(createObservabilityExtension());
   for (const extension of extensions) registry.install(extension);
 
   const storage = await openNodeSqliteStorage(join(config.dataDir, "winston.sqlite"));
   const harness = await Harness.open(
     storage,
-    { models, registry, env: ({ cwd }) => toolEnv.create(cwd), identity: { attribution: null } },
+    { models, registry, env: ({ cwd }) => toolEnv.create(cwd), identity: { attribution: null }, onReport: logReport },
     context,
   );
 

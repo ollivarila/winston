@@ -3,6 +3,7 @@ import { defineExtension, defineTool, type Extension, section } from "@earendil-
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import type { EventPublisher, WinstonEvent } from "./events.ts";
+import { log } from "./log.ts";
 
 export type DiscordConfig = {
   readonly token: string;
@@ -25,7 +26,7 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   });
-  client.once(Events.ClientReady, (ready) => console.log(`discord: logged in as ${ready.user.tag}`));
+  client.once(Events.ClientReady, (ready) => log.info("discord.ready", { user: ready.user.tag }));
   await client.login(token);
   return { client, channelId, [Symbol.asyncDispose]: () => client.destroy() };
 };
@@ -38,7 +39,7 @@ export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher
       await publisher.publish(toEvent(message));
     } catch (error) {
       // Discord does not redeliver: a failed publish loses the message.
-      console.error(`discord: failed to publish message ${message.id}`, error);
+      log.error("discord.publish_failed", { messageId: message.id, error });
     }
   });
 };

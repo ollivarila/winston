@@ -32,4 +32,6 @@ Manual `workflow_dispatch` of CI deploys to the server over SSH via a jump host.
 
 Grafana dashboard: import `deploy/grafana/winston-logs.json` (Dashboards → New → Import, pick the Loki datasource).
 
+Logs are one JSON object per line (`level`, `event`, fields), e.g. `event.received`, `event.done`, `model.response` (tokens, cost), `tool.result` (tool, ok, duration), `harness.report`. The dashboard's metrics are computed from these in Loki.
+
 One-time on the server: create `~/winston/env` (mode 600) with `OPENROUTER_API_KEY=...`. The service won't start without it.
