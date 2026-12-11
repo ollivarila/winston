@@ -1,5 +1,5 @@
 import { defineExtension, GenerationTask, hook, type Report, ToolTask } from "@earendil-works/pi-durable";
-import { log } from "./log.ts";
+import { log } from "../../shared/log.ts";
 
 /** Logs every model response and tool result. Hooks only observe; they never change what the agent sees. */
 export const createObservabilityExtension = () => {

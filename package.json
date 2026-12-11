@@ -11,7 +11,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run --passWithNoTests",
-    "sandbox:trust": "node --env-file-if-exists=.env src/trust-sandbox.ts"
+    "sandbox:trust": "node --env-file-if-exists=.env src/features/sandbox/trust.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.9.1",

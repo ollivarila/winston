@@ -4,9 +4,10 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { acceptHostKey, scanHostKey } from "@earendil-works/pi-env";
-import { loadConfig } from "./config.ts";
+import { loadDataDir } from "../../shared/data-dir.ts";
+import { loadSandboxConfig } from "./config.ts";
 
-const { sandbox } = loadConfig();
+const { target: sandbox } = loadSandboxConfig(loadDataDir());
 
 const { lines, fingerprints } = await scanHostKey(sandbox);
 console.log(`Host keys of ${sandbox.host}:\n${fingerprints.map((f) => `  ${f}`).join("\n")}`);

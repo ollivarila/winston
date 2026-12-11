@@ -1,8 +1,8 @@
 import { type Context, withAbortSignal } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationHandle, EntryRecord, Storage } from "@earendil-works/pi-durable";
-import type { MessageBus, WinstonEvent } from "./events.ts";
-import { log } from "./log.ts";
+import type { MessageBus, WinstonEvent } from "../../shared/events.ts";
+import { log } from "../../shared/log.ts";
 
 export type Gateway = {
   /** Resolves once every reaction started so far has settled and been logged. */

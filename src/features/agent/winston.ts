@@ -4,6 +4,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import {
   type ConversationHandle,
+  type HarnessOptions,
   createRegistry,
   defineExtension,
   type Extension,
@@ -12,10 +13,8 @@ import {
   type Storage,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import type { Config } from "./config.ts";
-import { createObservabilityExtension, logReport } from "./observability.ts";
-import { openToolEnv } from "./sandbox.ts";
 
 const PREAMBLE = `You are Winston, a durable personal agent running on the home server zeus.
 
@@ -32,31 +31,38 @@ export type Winston = AsyncDisposable & {
   readonly storage: Storage;
 };
 
+export type WinstonOptions = {
+  readonly dataDir: string;
+  readonly model: string;
+  /** The agent's cwd. */
+  readonly workspace: string;
+  /** Builds the environment tools run in, from the conversation's cwd. */
+  readonly env: (cwd: string | undefined) => ExecutionEnv;
+  readonly extensions: readonly Extension[];
+  readonly onReport: HarnessOptions["onReport"];
+};
+
 /** Opens storage, the harness and the root conversation, and resumes pending work. */
 export const startWinston = async (
-  config: Config,
-  extensions: readonly Extension[],
+  { dataDir, model, workspace, env, extensions, onReport }: WinstonOptions,
   context: Context,
 ): Promise<Winston> => {
-  const toolEnv = openToolEnv(config.workspace, config.sandbox);
-
   const models = createModels();
   models.setProvider(openrouterProvider()); // reads OPENROUTER_API_KEY
 
   const registry = createRegistry();
   registry.install(CodingTools);
   registry.install(WinstonPersona);
-  registry.install(createObservabilityExtension());
   for (const extension of extensions) registry.install(extension);
 
-  const storage = await openNodeSqliteStorage(join(config.dataDir, "winston.sqlite"));
+  const storage = await openNodeSqliteStorage(join(dataDir, "winston.sqlite"));
   const harness = await Harness.open(
     storage,
-    { models, registry, env: ({ cwd }) => toolEnv.create(cwd), identity: { attribution: null }, onReport: logReport },
+    { models, registry, env: ({ cwd }) => env(cwd), identity: { attribution: null }, onReport },
     context,
   );
 
-  const agent = { model: { provider: "openrouter", modelId: config.model }, cwd: config.workspace };
+  const agent = { model: { provider: "openrouter", modelId: model }, cwd: workspace };
   const root = await harness.root(context, { agent });
   // root() applies the agent only when it creates the conversation; keep a stored one in step with config.
   await root.configure(agent, context);
@@ -65,9 +71,6 @@ export const startWinston = async (
   return {
     root,
     storage,
-    [Symbol.asyncDispose]: async () => {
-      await harness.close(context);
-      await toolEnv.close();
-    },
+    [Symbol.asyncDispose]: () => harness.close(context),
   };
 };

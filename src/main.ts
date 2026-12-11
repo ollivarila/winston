@@ -1,10 +1,12 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { loadConfig } from "./config.ts";
-import { connectDiscord, createDiscordExtension, forwardDiscordMessages, loadDiscordConfig } from "./discord.ts";
-import { InMemoryBus } from "./events.ts";
-import { log } from "./log.ts";
-import { startGateway } from "./gateway.ts";
-import { startWinston } from "./winston.ts";
+import { startWinston } from "./features/agent/winston.ts";
+import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "./features/discord/discord.ts";
+import { InMemoryBus } from "./features/events/bus.ts";
+import { startGateway } from "./features/events/gateway.ts";
+import { createObservabilityExtension, logReport } from "./features/observability/extension.ts";
+import { openToolEnv } from "./features/sandbox/tool-env.ts";
+import { log } from "./shared/log.ts";
 
 const untilStopped = (): Promise<void> => {
   // An empty event loop would exit; keep it busy so sleeping/pending tasks keep running.
@@ -19,8 +21,19 @@ const context = BACKGROUND_CONTEXT;
 const config = loadConfig();
 
 // Disposed in reverse order on exit, or if a later step fails.
-await using discord = await connectDiscord(loadDiscordConfig());
-await using winston = await startWinston(config, [createDiscordExtension(discord)], context);
+await using toolEnv = openToolEnv(config.sandbox);
+await using discord = await connectDiscord(config.discord);
+await using winston = await startWinston(
+  {
+    dataDir: config.dataDir,
+    model: config.model,
+    workspace: config.sandbox.workspace,
+    env: toolEnv.create,
+    extensions: [createObservabilityExtension(), createDiscordExtension(discord)],
+    onReport: logReport,
+  },
+  context,
+);
 // In-process bus for now; producers will move out once a real bus exists.
 const bus = new InMemoryBus();
 await using _gateway = startGateway({ bus, conversation: winston.root, storage: winston.storage }, context);

@@ -20,4 +20,5 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 - Public repo: never commit environment details (IPs, domains, ports, usernames, keys, absolute paths, personal info; short hostnames are fine). Deploy config comes from GHA secrets, runtime config from env vars. Check new files for these before committing.
 
-- Tests colocated: `src/foo.test.ts`. Only test tricky logic.
+- Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/main.ts` wires features together; `src/config.ts` composes their configs.
+- Tests colocated: `src/features/<name>/foo.test.ts`. Only test tricky logic.

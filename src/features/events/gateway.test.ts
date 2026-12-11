@@ -3,7 +3,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { createRegistry, Harness, MemoryStorage } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
-import { InMemoryBus, type WinstonEvent } from "./events.ts";
+import type { WinstonEvent } from "../../shared/events.ts";
+import { InMemoryBus } from "./bus.ts";
 import { EVENT_ENTRY_KIND, startGateway } from "./gateway.ts";
 
 const context = BACKGROUND_CONTEXT;

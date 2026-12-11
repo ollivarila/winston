@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
-import type { EventPublisher, WinstonEvent } from "./events.ts";
-import { log } from "./log.ts";
+import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
+import { log } from "../../shared/log.ts";
 
 export type DiscordConfig = {
   readonly token: string;
