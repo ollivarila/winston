@@ -30,7 +30,7 @@ export type McpConfig = {
 export const defaultMcpServers = (env: NodeJS.ProcessEnv = process.env): Record<string, McpServerEntry> => {
   const context7: Record<string, unknown> = { type: "http", url: "https://mcp.context7.com/mcp" };
   const apiKey = env.CONTEXT7_API_KEY;
-  if (apiKey) context7.headers = { "CONTEXT7_API_KEY": apiKey };
+  if (apiKey) context7.headers = { CONTEXT7_API_KEY: apiKey };
   return { context7 };
 };
 
@@ -141,9 +141,9 @@ const toolsOf = (server: ConnectedServer, isTaken: (name: string) => boolean): T
  * failed, so the registry, and the prompt, are complete before the harness starts.
  */
 export const connectMcp = async ({ servers }: McpConfig): Promise<Mcp> => {
-  const connected = (
-    await Promise.all(Object.entries(servers).map(([name, entry]) => connect(name, entry)))
-  ).filter((server): server is ConnectedServer => server !== undefined);
+  const connected = (await Promise.all(Object.entries(servers).map(([name, entry]) => connect(name, entry)))).filter(
+    (server): server is ConnectedServer => server !== undefined,
+  );
 
   const names = new Set<string>();
   const isTaken = (name: string) => names.has(name);
