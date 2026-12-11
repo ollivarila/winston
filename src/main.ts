@@ -7,6 +7,7 @@ import { startGateway } from "./features/events/gateway.ts";
 import { Github } from "./features/github/client.ts";
 import { createGithubExtension } from "./features/github/extension.ts";
 import { startGithubPoller } from "./features/github/poller.ts";
+import { connectMcp, defaultMcpServers, loadMcpConfig } from "./features/mcp/mcp.ts";
 import { createObservabilityExtension, logReport } from "./features/observability/extension.ts";
 import { openToolEnv } from "./features/sandbox/tool-env.ts";
 import { log } from "./shared/log.ts";
@@ -27,6 +28,8 @@ const config = loadConfig();
 await using toolEnv = openToolEnv(config.sandbox);
 await using discord = await connectDiscord(config.discord);
 const github = new Github(config.github);
+// Connects the MCP servers before the harness starts, so their tools are in the registry the first prompt sees.
+await using mcp = await connectMcp(loadMcpConfig(defaultMcpServers()));
 await using winston = await startWinston(
   {
     dataDir: config.dataDir,
@@ -37,6 +40,7 @@ await using winston = await startWinston(
       createObservabilityExtension(),
       createDiscordExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
+      mcp.extension,
     ],
     onReport: logReport,
   },
