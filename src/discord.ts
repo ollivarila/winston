@@ -15,7 +15,7 @@ export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): Discord
   return { token, channelId };
 };
 
-export type Discord = {
+export type Discord = AsyncDisposable & {
   readonly client: Client;
   readonly channelId: string;
 };
@@ -27,7 +27,7 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
   });
   client.once(Events.ClientReady, (ready) => console.log(`discord: logged in as ${ready.user.tag}`));
   await client.login(token);
-  return { client, channelId };
+  return { client, channelId, [Symbol.asyncDispose]: () => client.destroy() };
 };
 
 /** Producer: forwards messages posted in the channel as `discord.message` events. Messages from bots are skipped. */

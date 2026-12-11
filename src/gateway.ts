@@ -7,7 +7,7 @@ export type Gateway = {
   /** Resolves once every reaction started so far has settled and been logged. */
   settled(): Promise<void>;
   /** Unsubscribes and stops waiting on running reactions. */
-  stop(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
 };
 
 export const EVENT_ENTRY_KIND = "winston.event";
@@ -61,7 +61,7 @@ export const startGateway = ({ bus, conversation, storage }: GatewayOptions, con
 
   return {
     settled: async () => void (await Promise.all(inFlight)),
-    stop: async () => {
+    [Symbol.asyncDispose]: async () => {
       unsubscribe();
       stopped.abort();
       await Promise.all(inFlight);

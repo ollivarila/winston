@@ -17,7 +17,7 @@ it("admits each event once, even when redelivered", async () => {
   const harness = await Harness.open(storage, { models, registry: createRegistry() }, context);
   const root = await harness.root(context, { agent: { model: { provider: "faux", modelId: "faux-1" } } });
   const bus = new InMemoryBus();
-  const gateway = startGateway({ bus, conversation: root, storage }, context);
+  await using gateway = startGateway({ bus, conversation: root, storage }, context);
 
   const event: WinstonEvent = { id: "1", source: "test", type: "ping", time: "2026-12-09T00:00:00Z", data: { n: 1 } };
   await bus.publish(event);
@@ -28,6 +28,5 @@ it("admits each event once, even when redelivered", async () => {
   const page = await root.entries({}, 50, undefined, context);
   const events = page.items.filter((entry) => entry.kind === EVENT_ENTRY_KIND);
   expect(events.map((entry) => (entry.data as { id: string }).id).toSorted()).toEqual(["1", "2"]);
-  await gateway.stop();
   await harness.close(context);
 });
