@@ -30,14 +30,14 @@ export type MessageBus = {
 
 /** In-process bus. `publish` resolves once every subscriber acknowledged. */
 export class InMemoryBus implements MessageBus, EventPublisher {
-  readonly #handlers = new Set<EventHandler>();
+  private readonly handlers = new Set<EventHandler>();
 
   subscribe(handler: EventHandler): () => void {
-    this.#handlers.add(handler);
-    return () => this.#handlers.delete(handler);
+    this.handlers.add(handler);
+    return () => this.handlers.delete(handler);
   }
 
   async publish(event: WinstonEvent): Promise<void> {
-    await Promise.all([...this.#handlers].map((handler) => handler(event)));
+    await Promise.all([...this.handlers].map((handler) => handler(event)));
   }
 }
