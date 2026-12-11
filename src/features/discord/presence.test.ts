@@ -6,6 +6,11 @@ const thinking = presenceFor("online", "Thinking…");
 const bash = presenceFor("online", "bash");
 const idle = presenceFor("idle", "Waiting for an event");
 
+/** Let the pump run until it has nothing left to send. */
+const settle = async () => {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+};
+
 /** A sink that records every update, with an injected clock and a wait that advances it. */
 const harness = () => {
   let clock = 0;
@@ -25,23 +30,19 @@ const harness = () => {
       },
     },
   );
-  /** Let the pump run until it has nothing left to send. */
-  const settle = async () => {
-    for (let i = 0; i < 50; i += 1) await Promise.resolve();
-  };
-  return { publisher, sent, waits, settle, advance: (ms: number) => (clock += ms) };
+  return { publisher, sent, waits, advance: (ms: number) => (clock += ms) };
 };
 
 describe("createPresencePublisher", () => {
   it("sends the wanted state once", async () => {
-    const { publisher, sent, settle } = harness();
+    const { publisher, sent } = harness();
     publisher.show(thinking);
     await settle();
     expect(sent).toEqual([thinking]);
   });
 
   it("does not resend a state equal to the last sent one", async () => {
-    const { publisher, sent, settle, advance } = harness();
+    const { publisher, sent, advance } = harness();
     publisher.show(thinking);
     await settle();
     advance(20_000);
@@ -51,7 +52,7 @@ describe("createPresencePublisher", () => {
   });
 
   it("coalesces a burst into the latest state", async () => {
-    const { publisher, sent, settle } = harness();
+    const { publisher, sent } = harness();
     publisher.show(thinking);
     publisher.show(bash);
     publisher.show(idle);
@@ -62,7 +63,7 @@ describe("createPresencePublisher", () => {
   });
 
   it(`spaces sends to ${UPDATES_PER_WINDOW} per 20 seconds`, async () => {
-    const { publisher, sent, waits, settle } = harness();
+    const { publisher, sent, waits } = harness();
     for (let i = 0; i < UPDATES_PER_WINDOW + 1; i += 1) {
       publisher.show(presenceFor("online", `tool ${i}`));
       await settle();
@@ -73,7 +74,7 @@ describe("createPresencePublisher", () => {
   });
 
   it("stops sending after dispose", async () => {
-    const { publisher, sent, settle } = harness();
+    const { publisher, sent } = harness();
     publisher.dispose();
     publisher.show(thinking);
     await settle();
