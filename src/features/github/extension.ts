@@ -1,5 +1,5 @@
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
-import type { BashPrepare } from "@earendil-works/pi-durable/tools";
+import { type BashPrepare, createBashTool } from "@earendil-works/pi-durable/tools";
 import { log } from "../../shared/log.ts";
 import type { TokenCache } from "./client.ts";
 
@@ -8,7 +8,7 @@ import type { TokenCache } from "./client.ts";
  * credential helper for HTTPS pushes. Nothing is written in the sandbox. If minting fails the command runs
  * unauthenticated.
  */
-export const githubBashPrepare =
+const githubBashPrepare =
   (tokens: Pick<TokenCache, "get">): BashPrepare =>
   async (execution) => {
     try {
@@ -19,7 +19,7 @@ export const githubBashPrepare =
   };
 
 /** Env for one command: the token plus a git config entry (via GIT_CONFIG_*) that serves it as HTTPS credentials. */
-export const githubEnv = (token: string): Record<string, string> => ({
+const githubEnv = (token: string): Record<string, string> => ({
   GH_TOKEN: token,
   GIT_CONFIG_COUNT: "1",
   GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
@@ -40,10 +40,14 @@ To change a repo, work through a pull request:
 
 github.* events report reviews, comments, CI results and closing of your PRs; data.pr.repo says which repo. Act on review feedback by pushing fixes, and reply with \`gh pr comment\` when useful. Changes to .github/workflows are rejected on push; if a task needs one, tell the owner instead.`;
 
-/** `sourceRepo`: the `owner/name` of Winston's own source, when he should know where it lives. */
-export const createGithubExtension = (sourceRepo: string | undefined): Extension =>
+/**
+ * The GitHub prompt, and a bash tool whose commands are authenticated as the App; it replaces CodingTools' bash when
+ * installed after it. `sourceRepo`: the `owner/name` of Winston's own source, when he should know where it lives.
+ */
+export const createGithubExtension = (tokens: Pick<TokenCache, "get">, sourceRepo: string | undefined): Extension =>
   defineExtension({
     name: "github",
+    tools: [createBashTool({ prepare: githubBashPrepare(tokens) })],
     sections: [
       section("github", () => PROMPT),
       section("source", () =>

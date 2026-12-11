@@ -2,6 +2,8 @@ import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { GithubConfig } from "./config.ts";
 
+type GithubAuth = Pick<GithubConfig, "appId" | "privateKeyFile" | "installationId">;
+
 export type Token = {
   readonly token: string;
   /** Epoch ms. */
@@ -50,13 +52,13 @@ export class GithubError extends Error {
 
 /** Minimal REST client authenticated as the App's installation; its token covers every repo the installation has. */
 export class Github {
-  readonly config: GithubConfig;
+  private readonly config: GithubAuth;
   readonly tokens: TokenCache;
   private privateKey: string | undefined;
   private installationId: number | undefined;
   private cachedBotLogin: string | undefined;
 
-  constructor(config: GithubConfig) {
+  constructor(config: GithubAuth) {
     this.config = config;
     this.tokens = new TokenCache(() => this.mintInstallationToken());
   }

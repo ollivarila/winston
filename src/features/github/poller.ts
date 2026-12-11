@@ -1,6 +1,7 @@
 import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import { type Github, GithubError } from "./client.ts";
+import type { GithubConfig } from "./config.ts";
 
 // Subsets of the GitHub REST shapes the poller reads.
 type User = {
@@ -17,20 +18,20 @@ export type Pull = {
   readonly head: { readonly ref: string; readonly sha: string };
   readonly base: { readonly repo: { readonly full_name: string } };
 };
-export type IssueComment = {
+type IssueComment = {
   readonly id: number;
   readonly user: User;
   readonly body: string;
   readonly created_at: string;
 };
-export type Review = {
+type Review = {
   readonly id: number;
   readonly user: User;
   readonly body: string;
   readonly state: string;
   readonly submitted_at?: string;
 };
-export type ReviewComment = {
+type ReviewComment = {
   readonly id: number;
   readonly user: User;
   readonly body: string;
@@ -80,9 +81,9 @@ export const pullEvents = (
   for (const c of comments.filter((item) => trusted(item.user))) {
     events.push(event(`comment:${c.id}`, "github.pr.comment", c.created_at, { author: c.user.login, body: c.body }));
   }
-  for (const r of reviews) {
-    // PENDING reviews are drafts the author has not submitted.
-    if (!trusted(r.user) || r.state === "PENDING" || !r.submitted_at) continue;
+  // PENDING reviews are drafts the author has not submitted.
+  for (const r of reviews.filter((item) => trusted(item.user) && item.state !== "PENDING")) {
+    if (!r.submitted_at) continue;
     events.push(
       event(`review:${r.id}`, "github.pr.review", r.submitted_at, {
         author: r.user.login,
@@ -126,12 +127,21 @@ export const pullEvents = (
 
 const REPOS_REFRESH_MS = 10 * 60_000;
 
+/** Epoch ms when a rate limit resets, if `error` is GitHub rate limiting. */
+const rateLimitReset = (error: unknown): number | undefined =>
+  error instanceof GithubError ? error.rateLimitResetAt : undefined;
+
 /**
  * Producer: polls the App's open PRs (and ones that just closed) in the configured repos, or every repo of the
  * installation, and publishes their events. Published ids are kept in memory; after a restart everything is published
  * again and the gateway drops what it already admitted. Disposing stops polling.
  */
-export const startGithubPoller = (github: Github, publisher: EventPublisher, intervalMs = 60_000): Disposable => {
+export const startGithubPoller = (
+  github: Github,
+  publisher: EventPublisher,
+  { trustedLogin, pollRepos: configuredRepos }: Pick<GithubConfig, "trustedLogin" | "pollRepos">,
+  intervalMs = 60_000,
+): Disposable => {
   const published = new Set<string>();
   /** Open PRs seen last tick, by repo, so their closing is noticed. */
   let tracked = new Map<string, Set<number>>();
@@ -140,7 +150,7 @@ export const startGithubPoller = (github: Github, publisher: EventPublisher, int
   let stopped = false;
 
   const pollRepos = async (): Promise<readonly string[]> => {
-    if (github.config.pollRepos) return github.config.pollRepos;
+    if (configuredRepos) return configuredRepos;
     if (!repos || Date.now() - repos.at > REPOS_REFRESH_MS) {
       repos = { list: await github.installationRepos(), at: Date.now() };
     }
@@ -150,13 +160,19 @@ export const startGithubPoller = (github: Github, publisher: EventPublisher, int
   const snapshot = async (repo: string, pull: Pull): Promise<PullSnapshot> => {
     const base = `/repos/${repo}`;
     const n = pull.number;
-    const [comments, reviews, reviewComments, checks] = await Promise.all([
+    // Checks of a head commit are reported once; skip refetching them until a new commit is pushed.
+    const checksDone = published.has(`${repo}:checks:${pull.head.sha}`);
+    const [comments, reviews, reviewComments, checkRuns] = await Promise.all([
       github.get<IssueComment[]>(`${base}/issues/${n}/comments?per_page=100`),
       github.get<Review[]>(`${base}/pulls/${n}/reviews?per_page=100`),
       github.get<ReviewComment[]>(`${base}/pulls/${n}/comments?per_page=100`),
-      github.get<{ check_runs: CheckRun[] }>(`${base}/commits/${pull.head.sha}/check-runs?per_page=100`),
+      checksDone
+        ? []
+        : github
+            .get<{ check_runs: CheckRun[] }>(`${base}/commits/${pull.head.sha}/check-runs?per_page=100`)
+            .then((checks) => checks.check_runs),
     ]);
-    return { pull, comments, reviews, reviewComments, checkRuns: checks.check_runs };
+    return { pull, comments, reviews, reviewComments, checkRuns };
   };
 
   const pollRepo = async (repo: string, bot: string): Promise<Set<number>> => {
@@ -169,8 +185,10 @@ export const startGithubPoller = (github: Github, publisher: EventPublisher, int
         .filter((n) => !openNumbers.has(n))
         .map((n) => github.get<Pull>(`/repos/${repo}/pulls/${n}`)),
     );
-    for (const pull of [...open, ...gone]) {
-      for (const event of pullEvents(await snapshot(repo, pull), github.config.trustedLogin)) {
+    // Fetch all PRs at once, then publish in order.
+    const snapshots = await Promise.all([...open, ...gone].map((pull) => snapshot(repo, pull)));
+    for (const pullSnapshot of snapshots) {
+      for (const event of pullEvents(pullSnapshot, trustedLogin)) {
         if (published.has(event.id)) continue;
         try {
           await publisher.publish(event);
@@ -191,7 +209,7 @@ export const startGithubPoller = (github: Github, publisher: EventPublisher, int
         next.set(repo, await pollRepo(repo, bot));
       } catch (error) {
         // One bad repo (e.g. not in the installation) must not stop the others; rate limits stop the tick.
-        if (error instanceof GithubError && error.rateLimitResetAt) throw error;
+        if (rateLimitReset(error)) throw error;
         log.error("github.repo_poll_failed", { repo, error });
         const previous = tracked.get(repo);
         if (previous) next.set(repo, previous);
@@ -206,9 +224,8 @@ export const startGithubPoller = (github: Github, publisher: EventPublisher, int
       await tick();
     } catch (error) {
       log.error("github.poll_failed", { error });
-      if (error instanceof GithubError && error.rateLimitResetAt) {
-        delay = Math.max(intervalMs, error.rateLimitResetAt - Date.now());
-      }
+      const reset = rateLimitReset(error);
+      if (reset) delay = Math.max(intervalMs, reset - Date.now());
     }
     if (!stopped) timer = setTimeout(loop, delay);
   };
