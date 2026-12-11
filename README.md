@@ -6,20 +6,25 @@ Durable personal agent on zeus, built on [pi-durable](https://github.com/earendi
 
 ```sh
 pnpm install
-pnpm start   # runs the daemon; reads .env
+pnpm sandbox:trust  # once: pin the sandbox host key
+pnpm start          # runs the daemon; reads .env
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
 ## Config (env)
 
-| Var                  | Default                                   |
-| -------------------- | ----------------------------------------- |
-| `OPENROUTER_API_KEY` | required                                  |
-| `WINSTON_DATA_DIR`   | `./data` (SQLite storage)                 |
-| `WINSTON_WORKSPACE`  | `$WINSTON_DATA_DIR/workspace` (agent cwd) |
-| `WINSTON_MODEL`      | `deepseek/deepseek-v4.1-flash-1017`       |
-| `DISCORD_BOT_TOKEN`  | required                                  |
-| `DISCORD_CHANNEL_ID` | required                                  |
+| Var                    | Default                                   |
+| ---------------------- | ----------------------------------------- |
+| `OPENROUTER_API_KEY`   | required                                  |
+| `WINSTON_DATA_DIR`     | `./data` (SQLite storage)                 |
+| `WINSTON_SANDBOX_HOST` | required (tools run over SSH there)       |
+| `WINSTON_SANDBOX_USER` | SSH default                               |
+| `WINSTON_SANDBOX_PORT` | SSH default                               |
+| `WINSTON_SANDBOX_KEY`  | `$WINSTON_DATA_DIR/ssh/id_ed25519`        |
+| `WINSTON_WORKSPACE`    | required (agent cwd, path on the sandbox) |
+| `WINSTON_MODEL`        | `deepseek/deepseek-v4.1-flash-1017`       |
+| `DISCORD_BOT_TOKEN`    | required                                  |
+| `DISCORD_CHANNEL_ID`   | required                                  |
 
 ## Deploy
 

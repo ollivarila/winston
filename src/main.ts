@@ -25,6 +25,6 @@ const bus = new InMemoryBus();
 await using _gateway = startGateway({ bus, conversation: winston.root, storage: winston.storage }, context);
 // Producers start last: the in-process bus drops events published before the gateway subscribes.
 forwardDiscordMessages(discord, bus);
-console.log(`winston up (model ${config.model}, tools ${config.sandbox ? "in sandbox" : "in-process"})`);
+console.log(`winston up (model ${config.model})`);
 
 await untilStopped();

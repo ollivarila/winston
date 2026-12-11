@@ -7,7 +7,6 @@ import { acceptHostKey, scanHostKey } from "@earendil-works/pi-env";
 import { loadConfig } from "./config.ts";
 
 const { sandbox } = loadConfig();
-if (!sandbox) throw new Error("WINSTON_SANDBOX_HOST is not set");
 
 const { lines, fingerprints } = await scanHostKey(sandbox);
 console.log(`Host keys of ${sandbox.host}:\n${fingerprints.map((f) => `  ${f}`).join("\n")}`);

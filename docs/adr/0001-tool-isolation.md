@@ -46,8 +46,8 @@ today.
   with the host's key files. SSH never trusts keys on first use.
 - **Key limited** — the tool user's `authorized_keys` entry has `restrict` and
   `from="127.0.0.1,::1"`: no forwarding, no pty, loopback only.
-- **No local fallback in prod** — without a sandbox target, tools run in the
-  harness process. That is for development only.
+- **No local fallback** — a sandbox target is required, in development too.
+  Tools never run in the harness process.
 
 ### Later: bubblewrap inside the tool user (option B), Discord allowlist
 

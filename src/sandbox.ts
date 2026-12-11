@@ -1,5 +1,4 @@
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { RemoteExecutionEnv, type SshTarget, sshConnection } from "@earendil-works/pi-env";
 
 export type ToolEnv = {
@@ -9,13 +8,10 @@ export type ToolEnv = {
 };
 
 /**
- * Where tools run. With a sandbox target, a pi-env daemon started over SSH as the sandbox user, so tools never share
- * the harness's UID, files or environment. Without one, in-process (dev only).
+ * Where tools run: a pi-env daemon started over SSH as the sandbox user, so tools never share the harness's UID,
+ * files or environment.
  */
-export const openToolEnv = (workspace: string, sandbox: SshTarget | undefined): ToolEnv => {
-  if (!sandbox) {
-    return { create: (cwd) => new NodeExecutionEnv({ cwd: cwd ?? workspace }), close: async () => {} };
-  }
+export const openToolEnv = (workspace: string, sandbox: SshTarget): ToolEnv => {
   // Lazy: connects on the first tool call; a failure is that call's error and the next one retries.
   const { connection } = sshConnection(sandbox);
   return {

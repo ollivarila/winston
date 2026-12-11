@@ -1,4 +1,3 @@
-import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -38,7 +37,6 @@ export const startWinston = async (
   extensions: readonly Extension[],
   context: Context,
 ): Promise<Winston> => {
-  if (!config.sandbox) await mkdir(config.workspace, { recursive: true });
   const toolEnv = openToolEnv(config.workspace, config.sandbox);
 
   const models = createModels();
