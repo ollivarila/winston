@@ -8,7 +8,7 @@ import {
   section,
   type Storage,
 } from "@earendil-works/pi-durable";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 
 const PREAMBLE = `You are Winston, a durable personal agent running on the home server zeus.
@@ -23,12 +23,13 @@ export const WinstonPersona = defineExtension({
 export interface WinstonOptions {
   readonly storage: Storage;
   readonly models: Models;
-  readonly workspace: string;
+  /** Builds the environment tools run in, from the conversation's cwd. */
+  readonly env: (cwd: string | undefined) => ExecutionEnv;
   readonly extensions?: readonly Extension[];
 }
 
 export async function openWinston(
-  { storage, models, workspace, extensions = [] }: WinstonOptions,
+  { storage, models, env, extensions = [] }: WinstonOptions,
   context: Context,
 ): Promise<Harness> {
   const registry = createRegistry();
@@ -40,7 +41,7 @@ export async function openWinston(
     {
       models,
       registry,
-      env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? workspace }),
+      env: ({ cwd }) => env(cwd),
       identity: { attribution: null },
     },
     context,

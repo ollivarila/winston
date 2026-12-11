@@ -8,11 +8,13 @@ import { loadConfig } from "./config.ts";
 import { connectDiscord, createDiscordExtension, forwardDiscordMessages, loadDiscordConfig } from "./discord.ts";
 import { InMemoryBus } from "./events.ts";
 import { startGateway } from "./gateway.ts";
+import { openToolEnv } from "./sandbox.ts";
 import { openWinston } from "./winston.ts";
 
 const context = BACKGROUND_CONTEXT;
 const config = loadConfig();
-await mkdir(config.workspace, { recursive: true });
+if (!config.sandbox) await mkdir(config.workspace, { recursive: true });
+const toolEnv = openToolEnv(config.workspace, config.sandbox);
 
 const models = createModels();
 models.setProvider(openrouterProvider()); // reads OPENROUTER_API_KEY
@@ -22,7 +24,7 @@ const discord = discordConfig ? await connectDiscord(discordConfig) : undefined;
 const extensions = discord ? [createDiscordExtension(discord)] : [];
 
 const storage = await openNodeSqliteStorage(join(config.dataDir, "winston.sqlite"));
-const harness = await openWinston({ storage, models, workspace: config.workspace, extensions }, context);
+const harness = await openWinston({ storage, models, env: toolEnv.create, extensions }, context);
 const root = await harness.root(context, {
   agent: { model: { provider: "openrouter", modelId: config.model }, cwd: config.workspace },
 });
@@ -33,7 +35,7 @@ harness.resume();
 const bus = new InMemoryBus();
 const gateway = startGateway({ bus, conversation: root, storage }, context);
 if (discord) forwardDiscordMessages(discord, bus);
-console.log(`winston up (model ${config.model})`);
+console.log(`winston up (model ${config.model}, tools ${config.sandbox ? "in sandbox" : "in-process"})`);
 const keepAlive = setInterval(() => {}, 1 << 30);
 await new Promise<void>((done) => {
   process.once("SIGTERM", done);
@@ -44,3 +46,4 @@ await discord?.client.destroy();
 await gateway.stop();
 
 await harness.close(context);
+await toolEnv.close();

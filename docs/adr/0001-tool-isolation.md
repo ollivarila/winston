@@ -1,7 +1,7 @@
 # ADR 0001: Tool isolation on zeus
 
 **Date:** 2026-12-09
-**Status:** Draft
+**Status:** Accepted
 **Owner:** Olli Varila
 **Related:** none yet
 
@@ -30,7 +30,31 @@ Two separate things need protecting:
 
 ## Decision
 
-Pending. Options below.
+### Tools run as a separate user over SSH (option C)
+
+The harness stays on `prod` with its secrets and storage. Tools run as a new
+`winston` user through pi-env's daemon, started over SSH to
+`winston@localhost`. `winston` owns only the workspace: it cannot read
+`prod`'s files (winston's and other services' secrets), environment or memory,
+and this holds even if a later sandbox fails.
+
+Keeping the harness on `prod` avoids moving state and changing the deploy
+user. The cost: other `prod` services can still read winston's env file, as
+today.
+
+- **Host key pinned** — trusted once by the owner, who compares fingerprints
+  with the host's key files. SSH never trusts keys on first use.
+- **Key limited** — the tool user's `authorized_keys` entry has `restrict` and
+  `from="127.0.0.1,::1"`: no forwarding, no pty, loopback only.
+- **No local fallback in prod** — without a sandbox target, tools run in the
+  harness process. That is for development only.
+
+### Later: bubblewrap inside the tool user (option B), Discord allowlist
+
+C leaves the network and world-readable files open. B closes them and the
+allowlist closes the remote trigger. Both are follow-ups.
+
+## Alternatives considered
 
 ### Option A — Dedicated user only
 
@@ -87,7 +111,7 @@ root, plus private PIDs and network.
 Drop messages from authors not on an allowlist before they reach the bus.
 Cheap, and it closes the remote trigger regardless of isolation.
 
-## Alternatives considered
+### Comparison
 
 | Option | Other services safe | Own secrets safe | Survives sandbox escape | Setup |
 | ------ | ------------------- | ---------------- | ----------------------- | ----- |
@@ -98,12 +122,20 @@ Cheap, and it closes the remote trigger regardless of isolation.
 | C + B  | yes                 | yes              | yes                     | mid   |
 | D      | yes                 | yes              | no                      | high  |
 
-Leaning: C + B, plus the Discord allowlist.
+Chosen: C now; B and the Discord allowlist next.
 
 ## Consequences
+
+- **Setup on zeus** —
+  1. Create `winston` with home mode 750; check `prod`'s home is 750 too.
+  2. As `prod`, make a key pair without passphrase in the data dir's `ssh/`
+     folder; add its public key to `winston`'s `authorized_keys` with the
+     options above.
+  3. Create the workspace in `winston`'s home.
+  4. Set the sandbox host, user and workspace in the env file, then run the
+     trust command once and compare fingerprints.
 
 - **Any sandbox** — tools see only the workspace. Work outside it (e.g.
   checking other services) needs explicit, narrow tools instead of raw bash.
 - **Network off by default** — winston cannot fetch URLs until allowed.
-- **Moving off `prod`** — conversation state and the env file move to the
-  new user's home; logs keep the same tag, so the dashboard is unaffected.
+- **Harness stays on `prod`** — no state move, deploy unchanged.

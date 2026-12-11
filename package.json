@@ -10,13 +10,15 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "sandbox:trust": "node --env-file-if-exists=.env src/trust-sandbox.ts"
   },
   "dependencies": {
-    "@earendil-works/chord": "^1.8.0",
-    "@earendil-works/pi-ai": "^1.8.0",
-    "@earendil-works/pi-durable": "^1.8.0",
-    "@earendil-works/pi-schema": "^1.8.0",
+    "@earendil-works/chord": "^1.9.1",
+    "@earendil-works/pi-ai": "^1.9.1",
+    "@earendil-works/pi-durable": "^1.9.1",
+    "@earendil-works/pi-env": "^1.9.1",
+    "@earendil-works/pi-schema": "^1.9.1",
     "discord.js": "^14.28.1"
   },
   "devDependencies": {
