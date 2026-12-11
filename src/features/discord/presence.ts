@@ -1,9 +1,24 @@
 import type { Client, PresenceData } from "discord.js";
 import { ActivityType, PresenceUpdateStatus } from "discord.js";
+import { log } from "../../shared/log.ts";
 
 /** What the status is set through; the Discord client, or a fake in tests. */
 export type PresenceSink = {
   setActivity(data: PresenceData): Promise<unknown> | unknown;
+};
+
+/**
+ * Discord accepts five presence updates per 20 seconds per session (gateway events, "Rate Limits"). Updates past that
+ * are dropped, so the publisher spaces them: the latest wanted state waits for the next free slot.
+ */
+export const UPDATES_PER_WINDOW = 5;
+export const WINDOW_MS = 20_000;
+
+export type PresencePublisher = {
+  /** Replace the status to show; a state equal to the last sent one is not sent again. */
+  show(data: PresenceData): void;
+  /** Stop sending; the wanted state is dropped. */
+  dispose(): void;
 };
 
 /** Argument keys worth showing, in preference order. */
@@ -32,3 +47,79 @@ export const presenceFor = (state: "online" | "idle", text?: string): PresenceDa
 export const clientSink = (client: Client): PresenceSink => ({
   setActivity: (data) => client.user?.setPresence(data),
 });
+
+/** How two presence states compare: the status and the activity lines, not object identity. */
+const same = (a: PresenceData, b: PresenceData): boolean =>
+  a.status === b.status && JSON.stringify(a.activities ?? []) === JSON.stringify(b.activities ?? []);
+
+/**
+ * Coalescing, rate-limited presence updates: at most `UPDATES_PER_WINDOW` sends in any `WINDOW_MS`, never two sends of
+ * the same state in a row, and whatever state is wanted at a send time is what goes out, so a burst of quick tool
+ * calls costs one or two updates rather than one per hook.
+ *
+ * `now` and the waiting are injected so tests need no clocks or timers.
+ */
+export const createPresencePublisher = (
+  sink: PresenceSink,
+  {
+    now = Date.now,
+    wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    onError = (error: unknown) => log.warn("discord.presence_failed", { error }),
+  }: {
+    readonly now?: () => number;
+    readonly wait?: (ms: number) => Promise<void>;
+    readonly onError?: (error: unknown) => void;
+  } = {},
+): PresencePublisher => {
+  const sentAt: number[] = [];
+  let wanted: PresenceData | undefined;
+  let last: PresenceData | undefined;
+  let loop: Promise<void> | undefined;
+  let disposed = false;
+
+  /** Milliseconds to wait before another send is allowed, or 0. */
+  const waitFor = (): number => {
+    const window = sentAt.filter((at) => now() - at < WINDOW_MS);
+    sentAt.splice(0, sentAt.length, ...window);
+    const oldest = window[0] ?? 0;
+    return window.length < UPDATES_PER_WINDOW ? 0 : WINDOW_MS - (now() - oldest);
+  };
+
+  const send = async (): Promise<void> => {
+    const delay = waitFor();
+    if (delay > 0) await wait(delay);
+    if (disposed || wanted === undefined) return;
+    const data = wanted;
+    wanted = undefined;
+    if (last !== undefined && same(last, data)) return;
+    last = data;
+    sentAt.push(now());
+    try {
+      await sink.setActivity(data);
+    } catch (error) {
+      onError(error);
+    }
+  };
+
+  const pump = (): void => {
+    // One loop at a time: it picks up whatever `wanted` holds when each send slot opens.
+    loop ??= (async () => {
+      try {
+        while (!disposed && wanted !== undefined) await send();
+      } finally {
+        loop = undefined;
+      }
+    })();
+  };
+
+  return {
+    show: (data) => {
+      wanted = data;
+      pump();
+    },
+    dispose: () => {
+      disposed = true;
+      wanted = undefined;
+    },
+  };
+};

@@ -12,7 +12,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
-import { clientSink, describeCall, presenceFor } from "./presence.ts";
+import { clientSink, createPresencePublisher, describeCall, presenceFor, type PresencePublisher } from "./presence.ts";
 
 export type DiscordConfig = {
   readonly token: string;
@@ -30,8 +30,8 @@ export type Discord = AsyncDisposable & {
   readonly channelId: string;
   /** Whether Discord has handed over the bot's user, after which presence can be set. */
   readonly ready: Promise<unknown>;
-  /** Clears the bot's status when the connection is torn down. */
-  readonly presence: { reset(): void };
+  /** Sends the status, rate limited; ends with the connection, which also clears the status. */
+  readonly presence: PresencePublisher;
 };
 
 /** What the status shows while the agent works; see `createDiscordExtension`. */
@@ -53,13 +53,21 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
       resolve();
     }),
   );
+  const presence = createPresencePublisher(clientSink(client));
   await client.login(token);
   return {
     client,
     channelId,
     ready,
-    presence: { reset: () => client.user?.setPresence({ status: "online", activities: [] }) },
-    [Symbol.asyncDispose]: () => client.destroy(),
+    presence,
+    // The status goes with the connection, so it is cleared here rather than by the caller.
+    [Symbol.asyncDispose]: async () => {
+      presence.dispose();
+      await Promise.resolve()
+        .then(() => client.user?.setPresence({ status: "online", activities: [] }))
+        .catch((error: unknown) => log.warn("discord.presence_failed", { error }));
+      client.destroy();
+    },
   };
 };
 
@@ -86,7 +94,7 @@ export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher
  * finish out of order fall back to a remaining label. A call cut off by a restart leaves a stale label at worst.
  */
 export const createDiscordExtension = (
-  { client, channelId, ready }: Discord,
+  { client, channelId, ready, presence }: Discord,
   { idle, showDetail = false }: PresenceOptions = {},
 ): Extension => {
   const send = defineTool({
@@ -112,26 +120,18 @@ export const createDiscordExtension = (
       return { output: [{ type: "text", text: `Sent message ${sent.id}` }] };
     },
   });
-  const sink = clientSink(client);
   // By task id and call id: hooks run again on every wake of a parked call, and calls finish out of order.
   const generations = new Set<string | number>();
   const tools = new Map<string, string>();
 
-  const set = (data: ReturnType<typeof presenceFor>): void => {
-    // The sink is called inside the chain, so a synchronous throw is logged like a rejection.
-    void Promise.resolve()
-      .then(() => sink.setActivity(data))
-      .catch((error: unknown) => log.warn("discord.presence_failed", { error }));
-  };
-
   const show = (): void => {
-    if (tools.size > 0) set(presenceFor("online", [...tools.values()].at(-1) ?? "a tool call"));
-    else if (generations.size > 0) set(presenceFor("online", "Thinking…"));
-    else set(presenceFor(idle === undefined ? "online" : "idle", idle));
+    if (tools.size > 0) presence.show(presenceFor("online", [...tools.values()].at(-1) ?? "a tool call"));
+    else if (generations.size > 0) presence.show(presenceFor("online", "Thinking…"));
+    else presence.show(presenceFor(idle === undefined ? "online" : "idle", idle));
   };
 
   // A process starting with nothing pending shows the idle status straight away instead of waiting for a first task.
-  void ready.then(() => show()).catch((error: unknown) => log.warn("discord.presence_failed", { error }));
+  void ready.then(() => show());
 
   return defineExtension({
     name: "discord",

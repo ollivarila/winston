@@ -50,8 +50,4 @@ forwardDiscordMessages(discord, bus);
 using _githubPoller = startGithubPoller(github, bus, config.github);
 log.info("winston.up", { model: config.model });
 
-try {
-  await untilStopped();
-} finally {
-  discord.presence.reset();
-}
+await untilStopped();

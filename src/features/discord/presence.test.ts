@@ -1,5 +1,85 @@
 import { describe, expect, it } from "vitest";
-import { describeCall, presenceFor } from "./presence.ts";
+import type { PresenceData } from "discord.js";
+import { createPresencePublisher, describeCall, presenceFor, UPDATES_PER_WINDOW } from "./presence.ts";
+
+const thinking = presenceFor("online", "Thinking…");
+const bash = presenceFor("online", "bash");
+const idle = presenceFor("idle", "Waiting for an event");
+
+/** A sink that records every update, with an injected clock and a wait that advances it. */
+const harness = () => {
+  let clock = 0;
+  const sent: PresenceData[] = [];
+  const waits: number[] = [];
+  const publisher = createPresencePublisher(
+    { setActivity: (data) => void sent.push(data) },
+    {
+      now: () => clock,
+      wait: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+        await Promise.resolve();
+      },
+      onError: (error) => {
+        throw error;
+      },
+    },
+  );
+  /** Let the pump run until it has nothing left to send. */
+  const settle = async () => {
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+  };
+  return { publisher, sent, waits, settle, advance: (ms: number) => (clock += ms) };
+};
+
+describe("createPresencePublisher", () => {
+  it("sends the wanted state once", async () => {
+    const { publisher, sent, settle } = harness();
+    publisher.show(thinking);
+    await settle();
+    expect(sent).toEqual([thinking]);
+  });
+
+  it("does not resend a state equal to the last sent one", async () => {
+    const { publisher, sent, settle, advance } = harness();
+    publisher.show(thinking);
+    await settle();
+    advance(20_000);
+    publisher.show(presenceFor("online", "Thinking…"));
+    await settle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("coalesces a burst into the latest state", async () => {
+    const { publisher, sent, settle } = harness();
+    publisher.show(thinking);
+    publisher.show(bash);
+    publisher.show(idle);
+    await settle();
+    // The first send happens before the burst is over in real time; the rest collapses to the latest state.
+    expect(sent.at(-1)).toEqual(idle);
+    expect(sent.length).toBeLessThanOrEqual(2);
+  });
+
+  it(`spaces sends to ${UPDATES_PER_WINDOW} per 20 seconds`, async () => {
+    const { publisher, sent, waits, settle } = harness();
+    for (let i = 0; i < UPDATES_PER_WINDOW + 1; i += 1) {
+      publisher.show(presenceFor("online", `tool ${i}`));
+      await settle();
+    }
+    // The sixth update had to wait out the window that the first one opened.
+    expect(sent).toHaveLength(UPDATES_PER_WINDOW + 1);
+    expect(waits.every((ms) => ms > 0 && ms <= 20_000)).toBe(true);
+  });
+
+  it("stops sending after dispose", async () => {
+    const { publisher, sent, settle } = harness();
+    publisher.dispose();
+    publisher.show(thinking);
+    await settle();
+    expect(sent).toEqual([]);
+  });
+});
 
 describe("describeCall", () => {
   it("shows only the tool name without detail", () => {
