@@ -79,18 +79,13 @@ export type Mcp = AsyncDisposable & {
 const transportFor = (valid: McpServerConfigResult) => {
   if (valid.kind === "invalid") throw new Error(valid.error);
   const config: Record<string, unknown> = valid.config;
-  if (valid.kind === "http") {
-    return new StreamableHttpTransport({
-      url: String(config.url),
-      ...(isRecord(config.headers) ? { headers: config.headers as Record<string, string> } : {}),
-    });
-  }
-  return new StdioTransport({
-    command: String(config.command),
-    args: Array.isArray(config.args) ? config.args.map(String) : [],
-    ...(isRecord(config.env) ? { env: config.env as Record<string, string> } : {}),
-    ...(typeof config.cwd === "string" ? { cwd: config.cwd } : {}),
-  });
+  const headers = isRecord(config.headers) ? { headers: config.headers as Record<string, string> } : {};
+  if (valid.kind === "http") return new StreamableHttpTransport({ url: String(config.url), ...headers });
+
+  const env = isRecord(config.env) ? { env: config.env as Record<string, string> } : {};
+  const cwd = typeof config.cwd === "string" ? { cwd: config.cwd } : {};
+  const args = Array.isArray(config.args) ? config.args.map(String) : [];
+  return new StdioTransport({ command: String(config.command), args, ...env, ...cwd });
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
