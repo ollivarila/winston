@@ -30,7 +30,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 
 Manual `workflow_dispatch` of CI deploys to the server over SSH via a jump host. Repo secrets: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
-Grafana dashboard: import `deploy/grafana/winston-logs.json` (Dashboards → New → Import, pick the Loki datasource).
+Grafana dashboard: `deploy/grafana/winston-logs.json`, in the dashboard schema v2. Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
 
 Logs are one JSON object per line (`level`, `event`, fields), e.g. `event.received`, `event.done`, `model.response` (tokens, cost), `tool.result` (tool, ok, duration), `harness.report`. The dashboard's metrics are computed from these in Loki.
 
