@@ -35,7 +35,7 @@ await using winston = await startWinston(
     env: toolEnv.create,
     extensions: [
       createObservabilityExtension(),
-      createDiscordExtension(discord),
+      createDiscordExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
     ],
     onReport: logReport,
