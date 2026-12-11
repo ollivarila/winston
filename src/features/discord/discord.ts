@@ -28,6 +28,8 @@ export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): Discord
 export type Discord = AsyncDisposable & {
   readonly client: Client;
   readonly channelId: string;
+  /** Whether Discord has handed over the bot's user, after which presence can be set. */
+  readonly ready: Promise<unknown>;
   /** Clears the bot's status when the connection is torn down. */
   readonly presence: { reset(): void };
 };
@@ -45,11 +47,17 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   });
-  client.once(Events.ClientReady, (ready) => log.info("discord.ready", { user: ready.user.tag }));
+  const ready = new Promise<void>((resolve) =>
+    client.once(Events.ClientReady, (readyClient) => {
+      log.info("discord.ready", { user: readyClient.user.tag });
+      resolve();
+    }),
+  );
   await client.login(token);
   return {
     client,
     channelId,
+    ready,
     presence: { reset: () => client.user?.setPresence({ status: "online", activities: [] }) },
     [Symbol.asyncDispose]: () => client.destroy(),
   };
@@ -74,10 +82,11 @@ export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher
  * text otherwise.
  *
  * Hooks only observe, and a failing presence update is logged rather than thrown: presence must never fail a run.
- * Concurrent calls are counted, so a call cut off by a restart leaves a stale label at worst, not a stuck one.
+ * Active calls are keyed by id, so a hook rerun on a parked call's wake cannot double count, and overlapping calls that
+ * finish out of order fall back to a remaining label. A call cut off by a restart leaves a stale label at worst.
  */
 export const createDiscordExtension = (
-  { client, channelId }: Discord,
+  { client, channelId, ready }: Discord,
   { idle, showDetail = false }: PresenceOptions = {},
 ): Extension => {
   const send = defineTool({
@@ -104,21 +113,25 @@ export const createDiscordExtension = (
     },
   });
   const sink = clientSink(client);
-  let generations = 0;
-  let tools = 0;
-  let current: string | undefined;
+  // By task id and call id: hooks run again on every wake of a parked call, and calls finish out of order.
+  const generations = new Set<string | number>();
+  const tools = new Map<string, string>();
 
   const set = (data: ReturnType<typeof presenceFor>): void => {
-    void Promise.resolve(sink.setActivity(data)).catch((error: unknown) =>
-      log.warn("discord.presence_failed", { error }),
-    );
+    // The sink is called inside the chain, so a synchronous throw is logged like a rejection.
+    void Promise.resolve()
+      .then(() => sink.setActivity(data))
+      .catch((error: unknown) => log.warn("discord.presence_failed", { error }));
   };
 
   const show = (): void => {
-    if (tools > 0) set(presenceFor("online", current ?? "a tool call"));
-    else if (generations > 0) set(presenceFor("online", "Thinking…"));
+    if (tools.size > 0) set(presenceFor("online", [...tools.values()].at(-1) ?? "a tool call"));
+    else if (generations.size > 0) set(presenceFor("online", "Thinking…"));
     else set(presenceFor(idle === undefined ? "online" : "idle", idle));
   };
+
+  // A process starting with nothing pending shows the idle status straight away instead of waiting for a first task.
+  void ready.then(() => show()).catch((error: unknown) => log.warn("discord.presence_failed", { error }));
 
   return defineExtension({
     name: "discord",
@@ -132,27 +145,26 @@ export const createDiscordExtension = (
     ],
     hooks: [
       hook(GenerationTask, {
-        beforeRequest: () => {
-          generations += 1;
+        // Runs again for every request attempt; adding to the set is idempotent.
+        beforeRequest: (_request, api) => {
+          generations.add(api.taskId);
           show();
           return undefined;
         },
-        afterResponse: () => {
-          generations = Math.max(0, generations - 1);
+        afterResponse: (_message, api) => {
+          generations.delete(api.taskId);
           show();
           return undefined;
         },
       }),
       hook(ToolTask, {
         beforeTool: (call) => {
-          tools += 1;
-          current = describeCall(call.name, call.arguments, showDetail);
+          tools.set(call.id, describeCall(call.name, call.arguments, showDetail));
           show();
           return undefined;
         },
-        afterTool: () => {
-          tools = Math.max(0, tools - 1);
-          if (tools === 0) current = undefined;
+        afterTool: (call) => {
+          tools.delete(call.id);
           show();
           return undefined;
         },
