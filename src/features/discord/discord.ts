@@ -4,6 +4,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
+import { clientSink, createPresenceExtension } from "../presence/presence.ts";
 
 export type DiscordConfig = {
   readonly token: string;
@@ -19,6 +20,8 @@ export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): Discord
 export type Discord = AsyncDisposable & {
   readonly client: Client;
   readonly channelId: string;
+  /** Clears the bot's status when the connection is torn down. */
+  readonly presence: { reset(): void };
 };
 
 /** Logs in. Needs the privileged Message Content intent enabled for the bot in the Discord developer portal. */
@@ -28,7 +31,12 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
   });
   client.once(Events.ClientReady, (ready) => log.info("discord.ready", { user: ready.user.tag }));
   await client.login(token);
-  return { client, channelId, [Symbol.asyncDispose]: () => client.destroy() };
+  return {
+    client,
+    channelId,
+    presence: { reset: () => client.user?.setPresence({ status: "online", activities: [] }) },
+    [Symbol.asyncDispose]: () => client.destroy(),
+  };
 };
 
 /** Producer: forwards messages posted in the channel as `discord.message` events. Messages from bots are skipped. */
@@ -81,6 +89,11 @@ export const createDiscordExtension = ({ client, channelId }: Discord): Extensio
     ],
   });
 };
+
+/** Shows what the agent is doing in the bot's Discord status. */
+/** Shows what the agent is doing in the bot's Discord status. */
+export const createDiscordPresenceExtension = (discord: Discord): ReturnType<typeof createPresenceExtension> =>
+  createPresenceExtension({ sink: clientSink(discord.client), idle: "Waiting for an event" });
 
 const toEvent = (message: Message): WinstonEvent => {
   return {
