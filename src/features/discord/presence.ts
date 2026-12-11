@@ -105,7 +105,11 @@ export const createPresencePublisher = (
     // One loop at a time: it picks up whatever `wanted` holds when each send slot opens.
     loop ??= (async () => {
       try {
-        while (!disposed && wanted !== undefined) await send();
+        // `send()` and `dispose()` change both conditions, which the rule cannot see through the await.
+        for (let more = !disposed && wanted !== undefined; more;) {
+          await send();
+          more = !disposed && wanted !== undefined;
+        }
       } finally {
         loop = undefined;
       }
