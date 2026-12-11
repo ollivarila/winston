@@ -25,9 +25,10 @@ const extensions = discord ? [createDiscordExtension(discord)] : [];
 
 const storage = await openNodeSqliteStorage(join(config.dataDir, "winston.sqlite"));
 const harness = await openWinston({ storage, models, env: toolEnv.create, extensions }, context);
-const root = await harness.root(context, {
-  agent: { model: { provider: "openrouter", modelId: config.model }, cwd: config.workspace },
-});
+const agent = { model: { provider: "openrouter", modelId: config.model }, cwd: config.workspace };
+const root = await harness.root(context, { agent });
+// root() applies the agent only when it creates the conversation; keep a stored one in step with config.
+await root.configure(agent, context);
 harness.resume();
 
 // Stay up until stopped so events and sleeping/pending tasks keep running.
