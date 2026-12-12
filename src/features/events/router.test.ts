@@ -5,7 +5,7 @@ import { createRegistry, Harness, MemoryStorage } from "@earendil-works/pi-durab
 import { expect, it } from "vitest";
 import type { WinstonEvent } from "../../shared/events.ts";
 import { InMemoryBus } from "./bus.ts";
-import { EVENT_ENTRY_KIND, startGateway } from "./gateway.ts";
+import { EVENT_ENTRY_KIND, startEventRouter } from "./router.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -18,13 +18,13 @@ it("admits each event once, even when redelivered", async () => {
   const harness = await Harness.open(storage, { models, registry: createRegistry() }, context);
   const root = await harness.root(context, { agent: { model: { provider: "faux", modelId: "faux-1" } } });
   const bus = new InMemoryBus();
-  await using gateway = startGateway({ bus, conversation: root, storage }, context);
+  await using router = startEventRouter({ bus, conversation: root, storage }, context);
 
   const event: WinstonEvent = { id: "1", source: "test", type: "ping", time: "2026-12-09T00:00:00Z", data: { n: 1 } };
   await bus.publish(event);
   await bus.publish(event);
   await bus.publish({ ...event, id: "2" });
-  await gateway.settled();
+  await router.settled();
 
   const page = await root.entries({}, 50, undefined, context);
   const events = page.items.filter((entry) => entry.kind === EVENT_ENTRY_KIND);

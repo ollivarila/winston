@@ -134,7 +134,7 @@ const rateLimitReset = (error: unknown): number | undefined =>
 /**
  * Producer: polls the App's open PRs (and ones that just closed) in the configured repos, or every repo of the
  * installation, and publishes their events. Published ids are kept in memory; after a restart everything is published
- * again and the gateway drops what it already admitted. Disposing stops polling.
+ * again and the router drops what it already admitted. Disposing stops polling.
  */
 export const startGithubPoller = (
   github: Github,

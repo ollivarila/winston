@@ -4,7 +4,7 @@ import { loadConfig } from "./config.ts";
 import { startWinston } from "./features/agent/winston.ts";
 import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "./features/discord/discord.ts";
 import { InMemoryBus } from "./features/events/bus.ts";
-import { startGateway } from "./features/events/gateway.ts";
+import { startEventRouter } from "./features/events/router.ts";
 import { Github } from "./features/github/client.ts";
 import { createGithubExtension } from "./features/github/extension.ts";
 import { startGithubPoller } from "./features/github/poller.ts";
@@ -50,8 +50,8 @@ await using winston = await startWinston(
 );
 // In-process bus for now; producers will move out once a real bus exists.
 const bus = new InMemoryBus();
-await using _gateway = startGateway({ bus, conversation: winston.root, storage: winston.storage }, context);
-// Producers start last: the in-process bus drops events published before the gateway subscribes.
+await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
+// Producers start last: the bus rejects events published before the router subscribes.
 forwardDiscordMessages(discord, bus);
 using _githubPoller = startGithubPoller(github, bus, config.github);
 log.info("winston.up", { model: config.model });

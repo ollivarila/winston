@@ -4,7 +4,7 @@ import type { ConversationHandle, EntryRecord, Storage } from "@earendil-works/p
 import type { MessageBus, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 
-export type Gateway = {
+export type EventRouter = {
   /** Resolves once every reaction started so far has settled and been logged. */
   settled(): Promise<void>;
   /** Unsubscribes and stops waiting on running reactions. */
@@ -13,7 +13,7 @@ export type Gateway = {
 
 export const EVENT_ENTRY_KIND = "winston.event";
 
-export type GatewayOptions = {
+export type EventRouterOptions = {
   readonly bus: MessageBus;
   readonly conversation: Pick<ConversationHandle, "submit">;
   /** For reading the answer of a settled run; read-only. */
@@ -21,10 +21,10 @@ export type GatewayOptions = {
 };
 
 /**
- * Feeds bus events into a conversation. Each event is durably admitted before it is acknowledged, and keyed by
- * `source:id`, so a redelivered event is never answered twice.
+ * Bus subscriber that routes events to a conversation; for now there is only one. Each event is durably admitted before
+ * it is acknowledged, and keyed by `source:id`, so a redelivered event is never answered twice.
  */
-export const startGateway = ({ bus, conversation, storage }: GatewayOptions, context: Context): Gateway => {
+export const startEventRouter = ({ bus, conversation, storage }: EventRouterOptions, context: Context): EventRouter => {
   const inFlight = new Set<Promise<void>>();
   // Stopping cancels only the waits for logging; the runs themselves are durable and resume on restart.
   const stopped = new AbortController();

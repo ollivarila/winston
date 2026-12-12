@@ -13,7 +13,10 @@ export type WinstonEvent = {
   readonly data?: JsonValue;
 };
 
-/** Where producers put events. */
+/**
+ * Where producers put events. `publish` resolves once every subscriber acknowledged the event. It rejects if any of
+ * them failed or there are none; nothing redelivers the event then, so retrying is up to the producer.
+ */
 export type EventPublisher = {
   publish(event: WinstonEvent): Promise<void>;
 };
@@ -21,8 +24,8 @@ export type EventPublisher = {
 export type EventHandler = (event: WinstonEvent) => Promise<void>;
 
 /**
- * A message bus winston consumes from. Delivery is at least once: a handler that resolves acknowledges the event,
- * one that rejects leaves it for redelivery.
+ * Delivers every event to every subscriber. A handler acknowledges an event by resolving. When a producer retries, all
+ * subscribers get the event again, including those that acknowledged it, so handlers must be idempotent.
  */
 export type MessageBus = {
   subscribe(handler: EventHandler): () => void;

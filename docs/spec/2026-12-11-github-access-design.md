@@ -132,7 +132,7 @@ skipped; the others go on.
 - **Dedupe** — events are derived statelessly from each PR's current state, with
   stable ids. The poller skips ids it already published (kept in memory, added
   only after `publish` resolves). After a restart it republishes everything and
-  the gateway drops ids it already admitted. A PR closed while Winston is down
+  the router drops ids it already admitted. A PR closed while Winston is down
   gets no closed event.
 - **Rate limit** — one call per repo plus a few per PR each tick, well under
   the App's 5000 req/h for a handful of repos.
