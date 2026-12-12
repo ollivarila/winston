@@ -38,7 +38,7 @@ await using winston = await startWinston(
   },
   context,
 );
-// All events come in through the bus's socket; see publishers.ts.
+// All events come in through the bus's socket; see the *-publisher.ts entry points.
 await using bus = await openEventBus(eventSocketPath(config.dataDir));
 await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
 log.info("winston.up", { model: config.model });

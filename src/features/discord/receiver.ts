@@ -22,7 +22,7 @@ export type ChannelFeed = {
 };
 
 /**
- * The publisher process's own connection; needs the privileged Message Content intent enabled for the bot in the
+ * The Discord publisher's own connection; needs the privileged Message Content intent enabled for the bot in the
  * Discord developer portal. It is invisible, since the bot's status belongs to the agent's connection.
  */
 export const connectDiscordFeed = async ({

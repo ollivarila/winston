@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env src/bin/agent.ts",
-    "start:publishers": "node --env-file-if-exists=.env src/bin/publishers.ts",
+    "start:discord": "node --env-file-if-exists=.env src/bin/discord-publisher.ts",
+    "start:github": "node --env-file-if-exists=.env src/bin/github-publisher.ts",
     "dev": "node --env-file-if-exists=.env --watch src/bin/agent.ts",
     "typecheck": "tsc",
     "lint": "oxlint",

@@ -31,7 +31,7 @@ export type PresenceOptions = {
   readonly showDetail?: boolean;
 };
 
-/** Logs in, for sending and the status. Incoming messages go to the receiver, in the publisher process. */
+/** Logs in, for sending and the status. Incoming messages go to the receiver, in the Discord publisher process. */
 export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promise<Discord> => {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   const ready = new Promise<void>((resolve) =>

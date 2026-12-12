@@ -13,10 +13,11 @@ could send Winston an event, and a crashing publisher took the agent with it.
 
 ## Decision
 
-### Publishers run in their own process
+### Each publisher runs in its own process
 
-A second service, same repo and release, watches outside sources and sends
-their events to the agent: GitHub and Discord.
+One service per event source, GitHub and Discord, from the same repo and
+release. Each watches its source and sends events to the agent. If Discord is
+unreachable, GitHub events still arrive.
 
 ### Discord: one connection per process
 
@@ -61,7 +62,7 @@ drops a `source` and `id` it already has.
 
 ## Consequences
 
-- **Two services to deploy** — every deploy restarts both.
+- **Three services to deploy** — every deploy restarts all of them.
 - **Two holders of the GitHub App key** — same user, same file.
 - **Status with two connections** — Discord allows them but does not document
   whose status is shown. To check on the live bot.

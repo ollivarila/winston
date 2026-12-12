@@ -8,7 +8,8 @@ Durable personal agent on zeus, built on [pi-durable](https://github.com/earendi
 pnpm install
 pnpm sandbox:trust  # once: pin the sandbox host key
 pnpm start          # runs the agent; reads .env
-pnpm start:publishers # runs the event publishers; same .env
+pnpm start:discord  # runs the Discord publisher; same .env
+pnpm start:github   # runs the GitHub publisher; same .env
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
@@ -35,7 +36,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 
 ## Events
 
-Two processes: the agent, and the publishers that watch outside sources (Discord and GitHub). The agent itself only sends to Discord and shows its status there. The bot needs the Message Content intent and the Read Message History permission. See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
+The agent runs as one process, and each event source (Discord, GitHub) as its own publisher process that sends events to the agent. The agent itself only sends to Discord and shows its status there. The bot needs the Message Content intent and the Read Message History permission. See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
 
 ```sh
 curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
@@ -55,7 +56,7 @@ See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
 
 ## Deploy
 
-Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts both services, `winston` and `winston-publishers`. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@github`). A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its unit added to the deploy step. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
 Grafana dashboard: `deploy/grafana/winston-logs.json`, in the dashboard schema v2. Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
 

@@ -110,7 +110,7 @@ GitHub must be allowed through.
 
 ## 4. Events
 
-A poller in the publisher process runs every 60 s over `GITHUB_POLL_REPOS`, or every
+A poller in the GitHub publisher process runs every 60 s over `GITHUB_POLL_REPOS`, or every
 repo of the installation (that list is refreshed every 10 min). In each repo it
 only looks at open PRs opened by the App, plus PRs it saw open on the previous
 tick, so it also notices them closing. A repo whose poll fails is logged and

@@ -1,5 +1,6 @@
 [Unit]
-Description=winston event publishers
+# One instance per event source, e.g. winston-publisher@discord runs src/bin/discord-publisher.ts.
+Description=winston %i publisher
 # Order only: publishers outlive agent restarts and retry until it listens.
 After=winston.service
 
@@ -9,7 +10,7 @@ WorkingDirectory=%h/winston
 Environment=WINSTON_DATA_DIR=%h/winston/data
 EnvironmentFile=%h/winston/env
 UMask=0077
-ExecStart=%h/winston/current/bin/node %h/winston/current/src/bin/publishers.ts
+ExecStart=%h/winston/current/bin/node %h/winston/current/src/bin/%i-publisher.ts
 Restart=on-failure
 RestartSec=10
 SyslogIdentifier=winston
