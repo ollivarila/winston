@@ -77,8 +77,8 @@ where his own source lives. It is not special to the GitHub integration.
 
 ## 2. Token in the sandbox
 
-The harness signs a 10 min RS256 JWT with the App key, then exchanges it for
-an installation token. One token covers every repo of the installation.
+The harness signs a 9 min RS256 JWT with the App key, backdated 1 min for clock
+drift, then exchanges it for an installation token. One token covers every repo of the installation.
 
 - **Delivery** — the harness adds the token to the env of every bash command it
   runs in the sandbox: as `GH_TOKEN` for `gh`, plus a git credential helper for
@@ -112,27 +112,38 @@ GitHub must be allowed through.
 ## 4. Events
 
 GitHub sends a webhook for new PR comments, submitted reviews, review comments,
-finished check suites and closed PRs. The webhook publisher turns each one into
-an event ([ADR 0003](../adr/0003-webhooks.md)). Only PRs opened
-by the App are reported. Checks are instead filtered by who started them: the App
-or `GITHUB_TRUSTED_LOGIN`.
+review thread changes, a PR's own moves (opened, reopened, ready, draft,
+synchronized, closed), finished check suites and pushes. The webhook publisher
+turns each one into an event ([ADR 0003](../adr/0003-webhooks.md)). PR events
+are reported only for PRs opened by the App. Checks are instead filtered by who
+started them: the App or `GITHUB_TRUSTED_LOGIN`. Pushes are filtered by whom
+they are from: the App's own and Dependabot's are dropped.
 
-| Type                       | When                                                      | `id`                                |
-| -------------------------- | --------------------------------------------------------- | ----------------------------------- |
-| `github.pr.comment`        | New issue comment on the PR                               | `<repo>:comment:<id>`               |
-| `github.pr.review`         | Review submitted (approved, changes requested, commented) | `<repo>:review:<id>`                |
-| `github.pr.review_comment` | New inline review comment                                 | `<repo>:review_comment:<id>`        |
-| `github.pr.checks`         | A check suite completed, e.g. one CI workflow             | `<repo>:checks:<suite>:<pr>:<time>` |
-| `github.pr.closed`         | PR closed; `data.merged` says whether it was merged       | `<repo>:closed:<pr>`                |
+| Type                       | When                                                      | `id`                                                               |
+| -------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `github.pr.comment`        | New issue comment on the PR                               | `<repo>:comment:<id>`                                              |
+| `github.pr.review`         | Review submitted (approved, changes requested, commented) | `<repo>:review:<id>`                                               |
+| `github.pr.review_comment` | New inline review comment                                 | `<repo>:review_comment:<id>`                                       |
+| `github.pr.review_thread`  | A review thread resolved or unresolved                    | `<repo>:review_thread:<id>:<action>`                               |
+| `github.pr.opened`         | PR opened or reopened                                     | `<repo>:opened:<pr>`, or with the action and `updated_at` after it |
+| `github.pr.ready`          | PR marked ready for review                                | `<repo>:ready_for_review:<pr>:<updated_at>`                        |
+| `github.pr.draft`          | PR converted to a draft                                   | `<repo>:converted_to_draft:<pr>:<updated_at>`                      |
+| `github.pr.synchronize`    | New commits pushed to the PR                              | `<repo>:synchronize:<pr>:<updated_at>`                             |
+| `github.pr.conflict`       | The PR's head conflicts with its base                     | `<repo>:conflict:<pr>:<head sha>`                                  |
+| `github.pr.checks`         | A check suite completed, e.g. one CI workflow             | `<repo>:checks:<suite>:<pr>:<time>`                                |
+| `github.pr.closed`         | PR closed; `data.merged` says whether it was merged       | `<repo>:closed:<pr>`                                               |
+| `github.push`              | A branch was pushed                                       | `<repo>:push:<before>:<after>`                                     |
 
 - **`source`** — `github`.
 - **`data`** — the PR's repo, number and URL, its title and branch when GitHub
   sends them, plus the item: author, body, and file and line for inline
   comments. For checks it is the commit and the conclusion; Winston looks up
-  details with `gh`.
-- **Trust** — comments and reviews are only emitted when written by
-  `GITHUB_TRUSTED_LOGIN`. In public repos anyone can comment, so anyone else's
-  text is a prompt-injection path and is dropped. The App's own comments are dropped too.
+  details with `gh`. A push has the repo, branch, `before`, `after`, the
+  commits and who pushed.
+- **Trust** — comments, reviews and review threads are only emitted when written
+  by `GITHUB_TRUSTED_LOGIN`. In public repos anyone can comment, so anyone
+  else's text is a prompt-injection path and is dropped. The App's own comments
+  are dropped too.
 - **Dedupe** — ids are made from GitHub's ids, so a webhook that is delivered
   twice gives the same event, and the router drops it.
 
