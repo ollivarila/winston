@@ -18,6 +18,7 @@ flowchart LR
         bus["Event bus<br/>(Unix socket)"]
         router[Event router]
         harness["Harness<br/>(root conversation)"]
+        subagents["Subagents<br/>(own conversations)"]
         cron[Cron scheduler]
       end
       db[(SQLite)]
@@ -38,6 +39,7 @@ flowchart LR
   webhookPub -->|event| bus
   cron -->|event| bus
   bus --> router --> harness
+  harness -->|tasks, messages| subagents -->|replies| harness
   harness -->|sets jobs| cron
   harness <--> db
   harness -->|inference| openrouter
@@ -50,8 +52,9 @@ flowchart LR
 1. A publisher turns a Discord message or a GitHub webhook into an event and sends it to the bus.
 2. The router stores the event in the root conversation, and only then is it acknowledged. The work survives restarts from there.
 3. The harness calls the model and runs the tools it asks for. Winston answers through tools as well: a Discord message, a PR comment, a push.
+4. Longer work goes to subagents, several at once if needed. They run in the background, so the root conversation stays small and free for new events, and gets only their replies. It can answer their questions and correct them while they work.
 
-The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md).
+The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md), [subagents](docs/adr/0006-subagents.md).
 
 ## Glossary
 
@@ -60,6 +63,7 @@ The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), 
 | Agent             | The main process: event bus, router and harness. Also "Winston", the persona the model plays             |
 | Harness           | pi-durable's runtime: runs the model and tool loop, and resumes unfinished work after a restart          |
 | Root conversation | The one conversation all events go to                                                                    |
+| Subagent          | A copy of the agent working in the background in its own conversation; talks only to the root            |
 | Event             | Something that happened, with `id`, `source`, `type`, `time` and `data`, e.g. `github.pr.comment`        |
 | Publisher         | A separate process that turns something outside into events, and retries while the agent is down         |
 | Event bus         | Takes events in over a Unix socket and passes them to the router. Stores nothing itself                  |

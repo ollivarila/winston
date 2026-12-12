@@ -5,7 +5,7 @@ import { startWinston } from "../features/agent/winston.ts";
 import { createCronExtension } from "../features/cron/extension.ts";
 import { cronJobsPath, openCronJobs } from "../features/cron/jobs.ts";
 import { startCronScheduler } from "../features/cron/scheduler.ts";
-import { connectDiscord, createDiscordExtension } from "../features/discord/discord.ts";
+import { connectDiscord, createDiscordExtension, createPresenceExtension } from "../features/discord/discord.ts";
 import { eventSocketPath, openEventBus } from "../features/events/bus.ts";
 import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
@@ -16,6 +16,7 @@ import { createMemoryExtension } from "../features/memory/extension.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
+import { SubagentExtension } from "../features/subagent/extension.ts";
 import { log } from "../shared/log.ts";
 import { untilStopped } from "../shared/until-stopped.ts";
 
@@ -39,11 +40,12 @@ await using winston = await startWinston(
     registry,
     extensions: [
       createObservabilityExtension(),
-      createDiscordExtension(discord, { idle: "Waiting for an event" }),
+      createPresenceExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
-      createCronExtension(cronJobs),
       createMemoryExtension(memories),
     ],
+    // Only the root conversation talks to people, schedules work and starts subagents.
+    rootExtensions: [createDiscordExtension(discord), createCronExtension(cronJobs), SubagentExtension],
     onReport: logReport,
   },
   context,
