@@ -15,7 +15,7 @@ results come back as events on his bus. Olli reviews and merges. Winston never
 merges.
 
 His own source is just one of these repos. Changing himself is a PR on it,
-followed by Olli's manual deploy.
+deployed automatically once Olli merges it.
 
 ## Locked decisions
 
@@ -40,7 +40,7 @@ followed by Olli's manual deploy.
 - **CI is the checker** — the sandbox has no dev toolchains, so each repo's CI
   checks its PRs.
 - **Human gate** — branch protection on the default branch, per repo. For
-  winston, deploys stay manual too.
+  winston, merging also deploys, so Olli's review is the last gate.
 
 ## 1. GitHub App
 
@@ -151,10 +151,12 @@ human gate is set per repo, before adding it to the installation:
 For winston itself:
 
 - **PR trigger** — CI runs on `pull_request` as well as on push to `main`.
-  The deploy job still only runs on manual dispatch from `main`.
+  The deploy job runs only on `main`, after the checks pass: on every push,
+  or on manual dispatch.
 - **Deploy secrets in an environment** — PR runs from same-repo branches can
   read repo secrets. The SSH deploy secrets move to a `production` environment
-  that only `main` may use, with Olli as a required reviewer.
+  that only `main` may use. It has no required reviewer, which would make
+  every deploy wait for a click.
 - **Secret scan** — CI runs gitleaks, as a backstop against env details
   getting committed.
 
@@ -172,8 +174,9 @@ For winston itself:
   goes through Olli's review and CI.
 - **Prompt injection through comments** — handled by the trusted-login filter.
   Discord gets the same treatment with the planned allowlist.
-- **Self-merge or self-deploy** — prevented by branch protection, no admin
-  permission and manual deploy.
+- **Self-merge or self-deploy** — prevented by branch protection and no admin
+  permission. A push to `main` deploys, so nothing else stands between a merge
+  and production.
 - **Repo added without protection** — Winston could push straight to its
   default branch. The prompt forbids it, but only the per-repo setup enforces
   it.
@@ -212,13 +215,13 @@ exercised by hand against real repos.
 
 1. Should Winston also take GitHub issues from Olli as work items, or only
    Discord requests?
-2. Should a merge to winston's `main` notify Olli to deploy, or should deploys
-   stay fully out of Winston's view?
+2. Should Winston hear about his own deploys, or should they stay fully out of
+   his view?
 3. Should the poll interval back off when no PRs are open?
 4. More than one installation (Olli's account plus orgs): one token per
    installation, picked per repo by the credential helper.
 
 ## Non-goals (from PRD)
 
-Webhooks (via sampo later), auto-merge and auto-deploy, more than one App
+Webhooks (via sampo later), auto-merge, more than one App
 installation, and custom GitHub tools for the agent.

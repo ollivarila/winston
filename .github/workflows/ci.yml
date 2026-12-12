@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One run at a time per ref, so an older commit never deploys over a newer one. Deploys are never cut off midway.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
@@ -46,11 +51,11 @@ jobs:
           path: winston.tar.gz
           retention-days: 7
 
-  # Prototype: deploy is manual-only (workflow_dispatch), like saunamon.
+  # Every push to main (merges included) deploys once the checks pass; workflow_dispatch redeploys by hand.
   deploy:
     needs: [gitleaks, ci]
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     # Deploy secrets live in this environment, restricted to main, so PR runs cannot read them.
     environment: production
     env:
