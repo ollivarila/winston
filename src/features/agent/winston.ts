@@ -5,6 +5,7 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import {
   type ConversationHandle,
   type HarnessOptions,
+  DEFAULT_COMPACTION_POLICY,
   defineExtension,
   type Extension,
   Harness,
@@ -28,6 +29,13 @@ export const WinstonPersona = defineExtension({
   name: "winston",
   sections: [section("preamble", () => PREAMBLE, { tag: false }), section("cwd", (input) => input.env?.cwd)],
 });
+
+/** Compact here, well before a large window is full: every call resends the whole context. */
+const COMPACT_AT_TOKENS = 300_000;
+
+/** The harness only takes a reserve counted back from the window. Small windows keep the default reserve. */
+export const compactionReserve = (contextWindow: number): number =>
+  Math.max(contextWindow - COMPACT_AT_TOKENS, DEFAULT_COMPACTION_POLICY.reserveTokens);
 
 export type Winston = AsyncDisposable & {
   /** The root conversation events are fed into. */
@@ -62,9 +70,17 @@ export const startWinston = async (
   for (const extension of extensions) registry.install(extension);
 
   const storage = await openNodeSqliteStorage(join(dataDir, "winston.sqlite"));
+  const contextWindow = models.getModel("openrouter", model)?.contextWindow ?? 0;
   const harness = await Harness.open(
     storage,
-    { models, registry, env: ({ cwd }) => env(cwd), identity: { attribution: null }, onReport },
+    {
+      models,
+      registry,
+      env: ({ cwd }) => env(cwd),
+      identity: { attribution: null },
+      onReport,
+      settings: { compaction: { reserveTokens: compactionReserve(contextWindow) } },
+    },
     context,
   );
 
