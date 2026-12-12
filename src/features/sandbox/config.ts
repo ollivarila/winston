@@ -6,6 +6,8 @@ export type SandboxConfig = {
   readonly target: SshTarget;
   /** The agent's cwd, a path on the sandbox side. */
   readonly workspace: string;
+  /** The agent's time zone, so tools read times as the agent does; undefined when the process has none of its own. */
+  readonly timeZone?: string;
 };
 
 export const loadSandboxConfig = (dataDir: string, env: NodeJS.ProcessEnv = process.env): SandboxConfig => {
@@ -15,6 +17,7 @@ export const loadSandboxConfig = (dataDir: string, env: NodeJS.ProcessEnv = proc
   const sshDir = join(dataDir, "ssh");
   return {
     workspace,
+    timeZone: env.TZ,
     target: {
       host,
       user: env.WINSTON_SANDBOX_USER,
