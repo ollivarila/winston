@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GithubPayload, toEvents } from "./adapter.ts";
+import { type GithubPayload, pushEvent, toEvents } from "./adapter.ts";
 
 const bot = { login: "winston[bot]" };
 const owner = { login: "owner" };
@@ -88,5 +88,36 @@ describe("toEvents", () => {
     expect(convert("issue_comment", { action: "edited", issue, comment })).toEqual([]);
     expect(convert("pull_request", { action: "synchronize", pull_request })).toEqual([]);
     expect(convert("ping", {})).toEqual([]);
+  });
+});
+
+describe("pushEvent", () => {
+  const pushed = {
+    repository,
+    ref: "refs/heads/main",
+    before: "aaa",
+    after: "bbb",
+    commits: [{ id: "bbb", message: "Add thing\n\nLong body", timestamp: at }],
+    sender: owner,
+  };
+
+  it("reports a branch push with its commits", () => {
+    const [event] = pushEvent(pushed);
+    expect(event).toMatchObject({
+      id: "o/r:push:aaa:bbb",
+      type: "github.push",
+      time: at,
+      data: { repo: "o/r", branch: "main", before: "aaa", after: "bbb", author: "owner" },
+    });
+    expect(event?.data).toMatchObject({ commits: [{ id: "bbb", message: "Add thing", time: at }] });
+  });
+
+  it("ignores tags", () => {
+    expect(pushEvent({ ...pushed, ref: "refs/tags/v1" })).toEqual([]);
+  });
+
+  it("keeps a forced push to the same position apart", () => {
+    const [event] = pushEvent({ ...pushed, before: "ccc" });
+    expect(event?.id).toBe("o/r:push:ccc:bbb");
   });
 });

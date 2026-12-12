@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { EventPublisher } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { WebhookHandler } from "../../shared/webhook.ts";
-import { type GithubPayload, toEvents } from "./adapter.ts";
+import { type GithubPayload, pushEvent, toEvents } from "./adapter.ts";
 import type { Github } from "./client.ts";
 import type { GithubWebhookConfig } from "./config.ts";
 
@@ -25,7 +25,11 @@ export const createGithubWebhook =
       return 400;
     }
     const type = String(headers["x-github-event"]);
-    const events = toEvents(type, payload, { bot: await github.botLogin(), trusted: trustedLogin });
+    // Pushes have no PR and no author check of ours: the caller decides what a push to `main` means.
+    const events =
+      type === "push" && payload.sender?.login !== "dependabot[bot]"
+        ? pushEvent(payload)
+        : toEvents(type, payload, { bot: await github.botLogin(), trusted: trustedLogin });
     log.info("github.webhook", {
       delivery: headers["x-github-delivery"],
       type,

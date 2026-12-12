@@ -7,6 +7,7 @@ type Pull = {
   readonly user: User;
   readonly head: { readonly ref: string };
   readonly merged?: boolean;
+  readonly draft?: boolean;
   readonly closed_at?: string | null;
 };
 type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
@@ -24,6 +25,17 @@ export type GithubPayload = {
     readonly path?: string;
     readonly line?: number | null;
     readonly in_reply_to_id?: number;
+  };
+  /** A push carries the ref and the commits, not a PR; PRs are matched by branch. */
+  readonly ref?: string;
+  readonly before?: string;
+  readonly after?: string;
+  readonly commits?: readonly { readonly id: string; readonly message: string; readonly timestamp: string }[];
+  readonly deployment_status?: {
+    readonly state: string;
+    readonly environment: string;
+    readonly environment_url?: string | null;
+    readonly created_at: string;
   };
   readonly review?: {
     readonly id: number;
@@ -113,7 +125,48 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
     case "pull_request.closed":
       if (!pull || !pr) return [];
       return [event(`closed:${pull.number}`, "closed", pull.closed_at ?? "", pr, { merged: pull.merged ?? false })];
+    // Where a push goes from here is decided by the caller, which knows the run's branch: a push to `main` is a
+    // deploy, a push to a PR's branch tells it what it now holds.
     default:
       return [];
   }
+};
+
+/** The branch a ref points at, `main` for `refs/heads/main`; undefined for tags. */
+const branchOf = (ref: string): string | undefined =>
+  ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined;
+
+/**
+ * Events for a push: `github.push` for a branch, with the new head and the commits the push brought. Truncated pushes
+ * report `commits` as given, which GitHub caps.
+ */
+export const pushEvent = (
+  payload: Pick<GithubPayload, "repository" | "ref" | "before" | "after" | "commits" | "sender">,
+): WinstonEvent[] => {
+  const repo = payload.repository?.full_name;
+  const ref = payload.ref ?? "";
+  const branch = branchOf(ref);
+  if (!repo || !branch) return [];
+  const after = payload.after ?? "";
+  return [
+    {
+      // `before`+`after` identify the push; a forced push to the same position is still a different history.
+      id: `${repo}:push:${payload.before ?? ""}:${after}`,
+      source: "github",
+      type: "github.push",
+      time: payload.commits?.at(-1)?.timestamp ?? "",
+      data: {
+        repo,
+        branch,
+        before: payload.before ?? null,
+        after,
+        commits: (payload.commits ?? []).map(({ id, message, timestamp }) => ({
+          id,
+          message: message.split("\n")[0] ?? "",
+          time: timestamp,
+        })),
+        author: payload.sender?.login ?? null,
+      },
+    },
+  ];
 };
