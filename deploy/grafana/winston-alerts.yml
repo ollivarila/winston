@@ -24,9 +24,17 @@ groups:
         annotations:
           summary: "Winston gave up on an event, e.g. because the model provider is down"
 
+      # Deploys restart all units, and systemd logs "Stopped" and a "0" exit for each, so the message alone cannot
+      # separate a planned restart from a crash. This keys on what only a failure logs: a failed start, a unit that gave
+      # up after start-limit-hit, or a main process that exited with a non-zero status. Catches: a crash (on-failure
+      # restarts it, but the exit is logged), a unit that cannot start at all, and the same for the publisher units.
+      # Ignores: clean "Stopped"/"Succeeded"/exit 0 lines, so a deploy or a manual restart does not fire it.
+      # Misses: a process that dies with no journal line (OOM-killed) or exits 0 while still being wrong. "winston" as
+      # the stream filter is a substring match, so it stays wide on purpose: narrow it to the unit names and a failure
+      # logged under another name, e.g. a wrapper, would go unseen.
       - alert: Winston service crashed
         expr: |
-          sum(count_over_time({syslog_identifier="systemd"} |= "winston" |~ "(?i)failed|main process exited" [5m])) > 0
+          sum(count_over_time({syslog_identifier="systemd"} |= "winston" |~ "Failed to start|start request repeated too quickly|Failed with result|Failed at step|Main process exited, code=(?!0)" [5m])) > 0
         labels:
           notify: owner
         annotations:
