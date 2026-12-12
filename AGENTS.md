@@ -1,6 +1,6 @@
 # winston
 
-Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep tests minimal.
+Durable personal agent running on zeus. Skunkworks prototype: favor speed, but test what you build.
 
 ## Stack
 
@@ -23,4 +23,28 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 - PR descriptions follow `.github/pull_request_template.md`.
 
 - Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/bin/` holds the entrypoints, one file per process or script (`agent.ts`, `<source>-publisher.ts`, `sandbox-trust.ts`): they wire features together, hold no logic of their own, and nothing imports them. `src/config.ts` composes the agent's config.
-- Tests colocated: `src/features/<name>/foo.test.ts`. Only test tricky logic.
+
+## Code style
+
+- Deep modules: a tiny API that hides a lot. Export only what another module uses. Do not split a module if the parts only make sense together.
+- Few data structures, many functions: better 100 functions on a handful of types than 10 functions on each of 10. Before adding a type, try to use one that exists; no wrappers or near-copies that only rename or reshape.
+
+Modules read top down, the public part first:
+
+1. Imports
+2. Constants
+3. Exported types
+4. Exported functions
+5. The rest: private types and helpers, in the order they are used
+
+Exception: what runs while the module loads needs its `const`s defined above it, e.g. a task passed to an exported `defineExtension(...)`. Move up only those.
+
+## Testing
+
+- New or changed behavior, bug fixes included, comes with tests in the same commit or PR.
+- Test behavior through a feature's public interface (its tools, events, files), not its internals: a refactoring should not break tests.
+- Prefer, in this order: input → output, state with fakes (in-memory storage, temp dir, local HTTP server), mocks only to check a side effect on something external.
+- Cover failures too: bad input, a service that is down, a restart halfway.
+- No real network, services or keys in tests.
+- No tests for wiring in `src/bin/`, types, prompt wording or what a library already guarantees. No coverage target.
+- Colocated: `src/features/<name>/foo.test.ts`.
