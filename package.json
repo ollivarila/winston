@@ -12,7 +12,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --dir src --passWithNoTests",
     "sandbox:trust": "node --env-file-if-exists=.env src/bin/sandbox-trust.ts"
   },
   "dependencies": {
