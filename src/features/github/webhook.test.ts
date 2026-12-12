@@ -8,10 +8,10 @@ const pull_request = { number: 7, title: "t", user: { login: "winston[bot]" }, h
 const body = Buffer.from(JSON.stringify({ action: "closed", repository: { full_name: "o/r" }, pull_request }));
 const sign = (secret: string, data: Buffer) => `sha256=${createHmac("sha256", secret).update(data).digest("hex")}`;
 
-const send = async (signature: string | undefined, data = body) => {
+const send = async (signature: string | undefined, data = body, type = "pull_request") => {
   const published: string[] = [];
   const publisher = { publish: async (event: { id: string }) => void published.push(event.id) };
-  const headers = { "x-github-event": "pull_request", "x-hub-signature-256": signature };
+  const headers = { "x-github-event": type, "x-hub-signature-256": signature };
   const status = await createGithubWebhook(
     { secret: "secret", trustedLogin },
     github,
@@ -39,4 +39,28 @@ it("refuses a missing or wrong signature and a changed body", async () => {
   expect(await send(undefined)).toEqual(refused);
   expect(await send(sign("other", body))).toEqual(refused);
   expect(await send(sign("secret", body), Buffer.from("{}"))).toEqual(refused);
+});
+
+const push = (sender: string, before: string) =>
+  Buffer.from(
+    JSON.stringify({
+      repository: { full_name: "o/r" },
+      ref: "refs/heads/main",
+      before,
+      after: "b",
+      sender: { login: sender },
+    }),
+  );
+
+it("reports a push by someone else, and ignores our own and dependabot's", async () => {
+  const other = await send(sign("secret", push("owner", "a")), push("owner", "a"), "push");
+  expect(other).toEqual({ status: 202, published: ["o/r:push:a:b"] });
+  expect(await send(sign("secret", push("winston[bot]", "c")), push("winston[bot]", "c"), "push")).toEqual({
+    status: 202,
+    published: [],
+  });
+  expect(await send(sign("secret", push("dependabot[bot]", "d")), push("dependabot[bot]", "d"), "push")).toEqual({
+    status: 202,
+    published: [],
+  });
 });

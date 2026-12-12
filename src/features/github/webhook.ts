@@ -25,11 +25,15 @@ export const createGithubWebhook =
       return 400;
     }
     const type = String(headers["x-github-event"]);
-    // Pushes have no PR and no author check of ours: the caller decides what a push to `main` means.
+    const bot = await github.botLogin();
+    // A push is nobody's request: hearing about our own would be us reacting to ourselves. Dependabot's are noise.
+    const ignored = new Set([bot, "dependabot[bot]"]);
     const events =
-      type === "push" && payload.sender?.login !== "dependabot[bot]"
+      type === "push" && !ignored.has(payload.sender?.login ?? "")
         ? pushEvent(payload)
-        : toEvents(type, payload, { bot: await github.botLogin(), trusted: trustedLogin });
+        : type !== "push"
+          ? toEvents(type, payload, { bot, trusted: trustedLogin })
+          : [];
     log.info("github.webhook", {
       delivery: headers["x-github-delivery"],
       type,
