@@ -4,7 +4,8 @@
 **Status:** Draft
 **Owner:** Olli Varila
 
-**PRD:** none yet · **Related:** [ADR 0001: Tool isolation](../adr/0001-tool-isolation.md)
+**PRD:** none yet · **Related:** [ADR 0001: Tool isolation](../adr/0001-tool-isolation.md) ·
+[ADR 0002: Event socket](../adr/0002-event-socket.md)
 
 ## Overview
 
@@ -34,8 +35,9 @@ deployed automatically once Olli merges it.
   useless within the hour.
 - **No custom GitHub tools** — Winston uses `git` and `gh` through his
   existing bash tool.
-- **Polling producer** — GitHub events come from a poller in the harness.
-  Webhooks will later come via sampo with the same event shapes; they are out
+- **Polling producer** — GitHub events come from a poller in the publisher
+  process ([ADR 0002](../adr/0002-event-socket.md)), which runs as the harness
+  user and reads the same key. Webhooks will later come via sampo with the same event shapes; they are out
   of scope here.
 - **CI is the checker** — the sandbox has no dev toolchains, so each repo's CI
   checks its PRs.
@@ -82,7 +84,7 @@ an installation token. One token covers every repo of the installation.
   GitHub HTTPS, set through git's env config. So `git push` and `gh pr create`
   work with no auth files in the sandbox. The prompt says never to print it.
 - **Refresh** — the token is cached in harness memory and minted again when it
-  is within 5 min of expiry. The poller (section 4) shares it.
+  is within 5 min of expiry. The poller (section 4) mints its own.
 - **Mint fails** — the command runs anyway, unauthenticated, and the failure
   is logged.
 - **Dev mode** — the same, for in-process commands.
@@ -108,7 +110,7 @@ GitHub must be allowed through.
 
 ## 4. Events
 
-A poller in the harness runs every 60 s over `GITHUB_POLL_REPOS`, or every
+A poller in the publisher process runs every 60 s over `GITHUB_POLL_REPOS`, or every
 repo of the installation (that list is refreshed every 10 min). In each repo it
 only looks at open PRs opened by the App, plus PRs it saw open on the previous
 tick, so it also notices them closing. A repo whose poll fails is logged and
@@ -132,8 +134,10 @@ skipped; the others go on.
 - **Dedupe** — events are derived statelessly from each PR's current state, with
   stable ids. The poller skips ids it already published (kept in memory, added
   only after `publish` resolves). After a restart it republishes everything and
-  the router drops ids it already admitted. A PR closed while Winston is down
-  gets no closed event.
+  the router drops ids it already admitted.
+- **Agent down** — an event that could not be published is tried again on the
+  next tick, also when its PR has closed since. A PR closed while the publisher
+  process is down gets no closed event.
 - **Rate limit** — one call per repo plus a few per PR each tick, well under
   the App's 5000 req/h for a handful of repos.
 

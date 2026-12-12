@@ -5,22 +5,14 @@ import { startWinston } from "./features/agent/winston.ts";
 import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "./features/discord/discord.ts";
 import { InMemoryBus } from "./features/events/bus.ts";
 import { startEventRouter } from "./features/events/router.ts";
+import { eventSocketPath, startEventSocket } from "./features/events/socket.ts";
 import { Github } from "./features/github/client.ts";
 import { createGithubExtension } from "./features/github/extension.ts";
-import { startGithubPoller } from "./features/github/poller.ts";
 import { connectMcp, defaultMcpServers, loadMcpConfig } from "./features/mcp/mcp.ts";
 import { createObservabilityExtension, logReport } from "./features/observability/extension.ts";
 import { openToolEnv } from "./features/sandbox/tool-env.ts";
 import { log } from "./shared/log.ts";
-
-const untilStopped = (): Promise<void> => {
-  // An empty event loop would exit; keep it busy so sleeping/pending tasks keep running.
-  const keepAlive = setInterval(() => {}, 1 << 30);
-  return new Promise<void>((done) => {
-    process.once("SIGTERM", done);
-    process.once("SIGINT", done);
-  }).finally(() => clearInterval(keepAlive));
-};
+import { untilStopped } from "./shared/until-stopped.ts";
 
 const context = BACKGROUND_CONTEXT;
 const config = loadConfig();
@@ -48,12 +40,12 @@ await using winston = await startWinston(
   },
   context,
 );
-// In-process bus for now; producers will move out once a real bus exists.
 const bus = new InMemoryBus();
 await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
 // Producers start last: the bus rejects events published before the router subscribes.
 forwardDiscordMessages(discord, bus);
-using _githubPoller = startGithubPoller(github, bus, config.github);
+// Other processes publish here; see publishers.ts.
+await using _eventSocket = await startEventSocket(eventSocketPath(config.dataDir), bus);
 log.info("winston.up", { model: config.model });
 
 await untilStopped();

@@ -11,7 +11,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 ## Commands
 
-- `pnpm start` / `pnpm dev` (daemon)
+- `pnpm start` / `pnpm dev` (agent daemon), `pnpm start:publishers` (event publishers, sent to the agent's socket)
 - `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt), `pnpm test` (vitest)
 
 ## Conventions
@@ -22,5 +22,5 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 - PR descriptions follow `.github/pull_request_template.md`.
 
-- Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/main.ts` wires features together; `src/config.ts` composes their configs.
+- Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/main.ts` (agent) and `src/publishers.ts` (event publishers, a separate process) wire features together; `src/config.ts` composes their configs.
 - Tests colocated: `src/features/<name>/foo.test.ts`. Only test tricky logic.

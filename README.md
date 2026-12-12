@@ -7,7 +7,8 @@ Durable personal agent on zeus, built on [pi-durable](https://github.com/earendi
 ```sh
 pnpm install
 pnpm sandbox:trust  # once: pin the sandbox host key
-pnpm start          # runs the daemon; reads .env
+pnpm start          # runs the agent; reads .env
+pnpm start:publishers # runs the event publishers; same .env
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
@@ -32,6 +33,17 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `GITHUB_POLL_REPOS`      | every repo of the installation                            |
 | `WINSTON_SOURCE_REPO`    | unset; `owner/name` of winston's own repo, for his prompt |
 
+## Events
+
+Two processes: the agent, and the publishers that watch outside sources (GitHub for now; Discord still runs in the agent). See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
+
+```sh
+curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
+  -d '{"id":"1","source":"manual","type":"test.ping","time":"2026-12-12T00:00:00Z"}'
+```
+
+202 means stored. An event with a `source` and `id` seen before is dropped.
+
 ## GitHub
 
 See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
@@ -43,7 +55,7 @@ See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
 
 ## Deploy
 
-Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts both services, `winston` and `winston-publishers`. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
 Grafana dashboard: `deploy/grafana/winston-logs.json`, in the dashboard schema v2. Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
 

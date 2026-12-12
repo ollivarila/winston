@@ -1,0 +1,18 @@
+[Unit]
+Description=winston event publishers
+# Order only: publishers outlive agent restarts and retry until it listens.
+After=winston.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/winston
+Environment=WINSTON_DATA_DIR=%h/winston/data
+EnvironmentFile=%h/winston/env
+UMask=0077
+ExecStart=%h/winston/current/bin/node %h/winston/current/src/publishers.ts
+Restart=on-failure
+RestartSec=10
+SyslogIdentifier=winston
+
+[Install]
+WantedBy=default.target

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { type CheckRun, type Pull, type PullSnapshot, pullEvents } from "./poller.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { WinstonEvent } from "../../shared/events.ts";
+import { type CheckRun, type Pull, type PullSnapshot, pullEvents, startGithubPoller } from "./poller.ts";
 
 const owner = { login: "owner" };
 const stranger = { login: "stranger" };
@@ -85,4 +86,29 @@ describe("pullEvents", () => {
     const [event] = pullEvents(snapshot({ pull: merged }), "owner");
     expect(event).toMatchObject({ id: "o/r:closed:7", type: "github.pr.closed", data: { merged: true } });
   });
+});
+
+it("retries a closed event that failed to publish", async () => {
+  let open = true;
+  const github = {
+    botLogin: async () => bot.login,
+    installationRepos: async () => ["o/r"],
+    get: async <T>(path: string): Promise<T> => {
+      if (path.includes("/pulls?")) return (open ? [pull] : []) as T;
+      if (path.endsWith("/pulls/7")) return { ...pull, state: "closed", closed_at: "t", merged_at: "t" } as T;
+      if (path.includes("/check-runs")) {
+        // Seen open once; the next tick finds it closed.
+        open = false;
+        return { check_runs: [] } as T;
+      }
+      return [] as T;
+    },
+  };
+  const attempts: string[] = [];
+  const publish = async (event: WinstonEvent) => {
+    attempts.push(event.id);
+    if (attempts.length === 1) throw new Error("agent is down");
+  };
+  using _poller = startGithubPoller(github, { publish }, { trustedLogin: "owner" }, 1);
+  await vi.waitFor(() => expect(attempts).toEqual(["o/r:closed:7", "o/r:closed:7"]));
 });

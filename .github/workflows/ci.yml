@@ -96,8 +96,8 @@ jobs:
 
       - name: Swap release and restart
         run: |
-          scp deploy/winston.service home:.config/systemd/user/winston.service
+          scp deploy/winston.service deploy/winston-publishers.service home:.config/systemd/user/
           ssh home "ln -sfn ~/winston/releases/$RELEASE ~/winston/current.tmp && mv -T ~/winston/current.tmp ~/winston/current"
-          ssh home 'export XDG_RUNTIME_DIR="/run/user/$(id -u)" && systemctl --user daemon-reload && systemctl --user enable winston && systemctl --user restart winston'
+          ssh home 'export XDG_RUNTIME_DIR="/run/user/$(id -u)" && systemctl --user daemon-reload && systemctl --user enable winston winston-publishers && systemctl --user restart winston winston-publishers'
           # Keep the 5 newest releases.
           ssh home 'cd ~/winston/releases && ls -1t | tail -n +6 | xargs -r rm -rf'

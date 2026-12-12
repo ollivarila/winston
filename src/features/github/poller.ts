@@ -134,16 +134,17 @@ const rateLimitReset = (error: unknown): number | undefined =>
 /**
  * Producer: polls the App's open PRs (and ones that just closed) in the configured repos, or every repo of the
  * installation, and publishes their events. Published ids are kept in memory; after a restart everything is published
- * again and the router drops what it already admitted. Disposing stops polling.
+ * again and the router drops what it already admitted. An event that fails to publish is retried on the next tick.
+ * Disposing stops polling.
  */
 export const startGithubPoller = (
-  github: Github,
+  github: Pick<Github, "botLogin" | "installationRepos" | "get">,
   publisher: EventPublisher,
   { trustedLogin, pollRepos: configuredRepos }: Pick<GithubConfig, "trustedLogin" | "pollRepos">,
   intervalMs = 60_000,
 ): Disposable => {
   const published = new Set<string>();
-  /** Open PRs seen last tick, by repo, so their closing is noticed. */
+  /** PRs to look at again next tick, by repo: open ones, so their closing is noticed, and ones with unpublished events. */
   let tracked = new Map<string, Set<number>>();
   let repos: { list: readonly string[]; at: number } | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -187,18 +188,21 @@ export const startGithubPoller = (
     );
     // Fetch all PRs at once, then publish in order.
     const snapshots = await Promise.all([...open, ...gone].map((pull) => snapshot(repo, pull)));
+    const watch = new Set(openNumbers);
     for (const pullSnapshot of snapshots) {
       for (const event of pullEvents(pullSnapshot, trustedLogin)) {
+        if (stopped) return watch;
         if (published.has(event.id)) continue;
         try {
           await publisher.publish(event);
           published.add(event.id);
         } catch (error) {
+          watch.add(pullSnapshot.pull.number);
           log.error("github.publish_failed", { eventId: event.id, error });
         }
       }
     }
-    return openNumbers;
+    return watch;
   };
 
   const tick = async () => {
