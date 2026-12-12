@@ -2,13 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** All memories are part of every request, so their total length is limited: about 2000 tokens. */
-export const MAX_TOTAL_CHARS = 8_000;
-
-export type Memory = {
-  /** Identifies the memory; setting another one with the same name replaces it. */
-  readonly name: string;
-  readonly text: string;
-};
+const MAX_TOTAL_CHARS = 8_000;
 
 export type Memories = {
   list(): readonly Memory[];
@@ -69,4 +63,10 @@ export const openMemories = async (path: string): Promise<Memories> => {
       return found;
     },
   };
+};
+
+type Memory = {
+  /** Identifies the memory; setting another one with the same name replaces it. */
+  readonly name: string;
+  readonly text: string;
 };

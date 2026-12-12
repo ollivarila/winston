@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { MAX_TOTAL_CHARS, memoriesPath, openMemories } from "./memories.ts";
+import { memoriesPath, openMemories } from "./memories.ts";
 
 let dir: string;
 let path: string;
@@ -28,7 +28,7 @@ it("keeps memories across restarts, replacing by name", async () => {
 
 it("refuses a memory that does not fit, and still takes one that does", async () => {
   const memories = await openMemories(path);
-  await memories.set({ name: "big", text: "x".repeat(MAX_TOTAL_CHARS - 100) });
+  await memories.set({ name: "big", text: "x".repeat(7_900) });
   await expect(memories.set({ name: "more", text: "y".repeat(200) })).rejects.toThrow("Memory full");
   await memories.set({ name: "big", text: "short" });
   await memories.set({ name: "more", text: "y".repeat(200) });

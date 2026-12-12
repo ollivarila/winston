@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PresenceData } from "discord.js";
-import { createPresencePublisher, describeCall, presenceFor, UPDATES_PER_WINDOW } from "./presence.ts";
+import { createPresencePublisher, describeCall, presenceFor } from "./presence.ts";
 
 const thinking = presenceFor("online", "Thinking…");
 const bash = presenceFor("online", "bash");
@@ -62,15 +62,20 @@ describe("createPresencePublisher", () => {
     expect(sent.length).toBeLessThanOrEqual(2);
   });
 
-  it(`spaces sends to ${UPDATES_PER_WINDOW} per 20 seconds`, async () => {
+  it("spaces sends to 5 per 20 seconds", async () => {
     const { publisher, sent, waits } = harness();
-    for (let i = 0; i < UPDATES_PER_WINDOW + 1; i += 1) {
-      publisher.show(presenceFor("online", `tool ${i}`));
-      await settle();
-    }
-    // The sixth update had to wait out the window that the first one opened.
-    expect(sent).toHaveLength(UPDATES_PER_WINDOW + 1);
-    expect(waits.every((ms) => ms > 0 && ms <= 20_000)).toBe(true);
+    const showTools = async (names: readonly string[]) => {
+      for (const name of names) {
+        publisher.show(presenceFor("online", name));
+        await settle();
+      }
+    };
+    await showTools(["a", "b", "c", "d", "e"]);
+    expect(waits).toEqual([]);
+    // The sixth update has to wait out the window that the first one opened.
+    await showTools(["f"]);
+    expect(waits).toEqual([20_000]);
+    expect(sent).toHaveLength(6);
   });
 
   it("stops sending after dispose", async () => {

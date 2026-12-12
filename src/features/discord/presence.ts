@@ -6,7 +6,7 @@ import { log } from "../../shared/log.ts";
  * Discord accepts five presence updates per 20 seconds per session (gateway events, "Rate Limits"). Updates past that
  * are dropped, so the publisher spaces them: the latest wanted state waits for the next free slot.
  */
-export const UPDATES_PER_WINDOW = 5;
+const UPDATES_PER_WINDOW = 5;
 const WINDOW_MS = 20_000;
 
 /** Argument keys worth showing, in preference order. */

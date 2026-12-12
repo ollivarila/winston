@@ -26,7 +26,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, but t
 
 ## Code style
 
-- Deep modules: a tiny API that hides a lot. Export only what another module uses. Do not split a module if the parts only make sense together.
+- Deep modules: a tiny API that hides a lot. Export only what another module uses, or a test that would be awkward without it. Do not split a module if the parts only make sense together.
 - Few data structures, many functions: better 100 functions on a handful of types than 10 functions on each of 10. Before adding a type, try to use one that exists; no wrappers or near-copies that only rename or reshape.
 
 Modules read top down, the public part first:

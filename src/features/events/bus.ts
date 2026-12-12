@@ -18,8 +18,6 @@ const eventSchema = compile(
   }),
 );
 
-export type EventHandler = (event: WinstonEvent) => Promise<void>;
-
 /**
  * Delivers every event to every subscriber. A handler acknowledges an event by resolving. When a publisher retries, all
  * subscribers get the event again, including those that acknowledged it, so handlers must be idempotent.
@@ -105,6 +103,8 @@ export const openEventBus = async (path: string): Promise<EventBus & AsyncDispos
     },
   };
 };
+
+type EventHandler = (event: WinstonEvent) => Promise<void>;
 
 /** Undefined when the body is too large. */
 const readBody = async (req: IncomingMessage): Promise<string | undefined> => {

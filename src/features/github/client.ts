@@ -4,12 +4,6 @@ import type { GithubConfig } from "./config.ts";
 
 const API = "https://api.github.com";
 
-export type Token = {
-  readonly token: string;
-  /** Epoch ms. */
-  readonly expiresAt: number;
-};
-
 /** Hands out a cached token, minting a new one once it is within `marginMs` of expiring. Concurrent callers share a mint. */
 export class TokenCache {
   private readonly mint: () => Promise<Token>;
@@ -99,6 +93,12 @@ export class Github {
     return response.json();
   }
 }
+
+type Token = {
+  readonly token: string;
+  /** Epoch ms. */
+  readonly expiresAt: number;
+};
 
 type GithubAuth = Pick<GithubConfig, "appId" | "privateKeyFile" | "installationId">;
 

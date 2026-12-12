@@ -28,14 +28,6 @@ export type CronJobs = {
   advance(job: CronJob, now: Date): Promise<void>;
 };
 
-/** The first run after `after`, in the process's time zone; undefined if there is none. Throws on an invalid schedule. */
-export const nextRun = (schedule: string, after: Date): Date | undefined => {
-  if (!ONCE.test(schedule)) return new Cron(pattern(schedule), { timezone }).nextRun(after) ?? undefined;
-  const at = new Date(schedule);
-  if (Number.isNaN(at.getTime())) throw new Error(`Invalid date: ${schedule}`);
-  return at > after ? at : undefined;
-};
-
 export const cronJobsPath = (dataDir: string): string => join(dataDir, "cron.json");
 
 /** Opens the job list kept in the file at `path`. */
@@ -88,6 +80,14 @@ export const openCronJobs = async (path: string): Promise<CronJobs> => {
         }),
       ),
   };
+};
+
+/** The first run after `after`, in the process's time zone; undefined if there is none. Throws on an invalid schedule. */
+const nextRun = (schedule: string, after: Date): Date | undefined => {
+  if (!ONCE.test(schedule)) return new Cron(pattern(schedule), { timezone }).nextRun(after) ?? undefined;
+  const at = new Date(schedule);
+  if (Number.isNaN(at.getTime())) throw new Error(`Invalid date: ${schedule}`);
+  return at > after ? at : undefined;
 };
 
 /**

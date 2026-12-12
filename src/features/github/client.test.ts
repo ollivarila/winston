@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type Token, TokenCache } from "./client.ts";
+import { TokenCache } from "./client.ts";
 
 const setup = () => {
   let now = 0;
   let minted = 0;
-  const cache = new TokenCache(async (): Promise<Token> => ({ token: `t${++minted}`, expiresAt: now + 60 * 60_000 }), {
+  const cache = new TokenCache(async () => ({ token: `t${++minted}`, expiresAt: now + 60 * 60_000 }), {
     now: () => now,
     marginMs: 5 * 60_000,
   });

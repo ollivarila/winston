@@ -5,7 +5,7 @@ import type { WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { EventBus } from "./bus.ts";
 
-export const EVENT_ENTRY_KIND = "winston.event";
+const EVENT_ENTRY_KIND = "winston.event";
 
 /**
  * Bus subscriber that routes events to a conversation; for now there is only one. Each event is durably admitted before

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { WinstonEvent } from "../../shared/events.ts";
-import { cronJobsPath, nextRun, openCronJobs } from "./jobs.ts";
+import { cronJobsPath, openCronJobs } from "./jobs.ts";
 import { publishDueJobs } from "./scheduler.ts";
 
 let dir: string;
@@ -73,15 +73,21 @@ it.each(["nonsense", "0 0 30 2 *", "2030-13-01T10:00", "2029-12-31T10:00"])(
   },
 );
 
-it("reads five fields as minute hour day-of-month month day-of-week", () => {
+/** When a job set at `now` runs first. */
+const firstRun = async (schedule: string, now: Date) => {
+  const jobs = await openCronJobs(path);
+  return new Date((await jobs.set({ ...everyHalfHour, schedule }, now)).next);
+};
+
+it("reads five fields as minute hour day-of-month month day-of-week", async () => {
   // 2030-01-01 is a Tuesday, so the next Monday is the 7th.
-  expect(nextRun("0 10 * * 1", local(1, 0))).toEqual(local(7, 10));
-  expect(nextRun("*/15 * * * *", new Date(2030, 0, 1, 9, 1))).toEqual(new Date(2030, 0, 1, 9, 15));
-  expect(nextRun("*/15 * * * *", new Date(2030, 0, 1, 9, 59, 59))).toEqual(new Date(2030, 0, 1, 10));
+  expect(await firstRun("0 10 * * 1", local(1, 0))).toEqual(local(7, 10));
+  expect(await firstRun("*/15 * * * *", new Date(2030, 0, 1, 9, 1))).toEqual(new Date(2030, 0, 1, 9, 15));
+  expect(await firstRun("*/15 * * * *", new Date(2030, 0, 1, 9, 59, 59))).toEqual(new Date(2030, 0, 1, 10));
 });
 
-it("reads schedules without an offset in local time", () => {
+it("reads schedules without an offset in local time", async () => {
   const after = new Date(2030, 0, 1, 9);
-  expect(nextRun("0 8 * * *", after)).toEqual(new Date(2030, 0, 2, 8));
-  expect(nextRun("2030-01-02T08:00", after)).toEqual(new Date(2030, 0, 2, 8));
+  expect(await firstRun("0 8 * * *", after)).toEqual(new Date(2030, 0, 2, 8));
+  expect(await firstRun("2030-01-02T08:00", after)).toEqual(new Date(2030, 0, 2, 8));
 });
