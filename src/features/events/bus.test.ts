@@ -59,6 +59,15 @@ it("lets every subscriber finish before reporting a failure", async () => {
   expect(received).toEqual(["1"]);
 });
 
+it("drops events it will never accept, so publishers move on", async () => {
+  await using bus = await openRecordingBus();
+  const publisher = createEventPublisher(path);
+  await publisher.publish({ ...event, id: "" });
+  await publisher.publish({ ...event, data: "x".repeat(20 * 1024 * 1024) });
+  await publisher.publish(event);
+  expect(bus.received).toEqual([event]);
+});
+
 it("is waited for while it is still starting", async () => {
   const published = createEventPublisher(path).publish(event);
   await new Promise((done) => setTimeout(done, 50));

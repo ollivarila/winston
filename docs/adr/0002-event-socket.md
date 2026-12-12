@@ -35,7 +35,9 @@ The bus lives in the agent, and its socket is the only way to put events on it.
 One request per event. The answer says what happened to it:
 
 - **202** — stored durably by the agent.
-- **400, 413** — not a valid event, or over 1 MiB. Retrying will not help.
+- **400, 413** — not a valid event, or over 1 MiB. Retrying will not help, so
+  the publisher logs the event and moves on. Otherwise one bad event would hold
+  up all later ones.
 - **503** — could not be stored. Try again.
 
 ### Only the harness user can connect

@@ -14,8 +14,9 @@ export type WinstonEvent = {
 };
 
 /**
- * Where producers put events. `publish` resolves once every subscriber acknowledged the event. It rejects if any of
- * them failed or there are none; nothing redelivers the event then, so retrying is up to the producer.
+ * Where producers put events. `publish` resolves once the event is dealt with: every subscriber acknowledged it, or it
+ * was dropped because it can never be accepted. It rejects if a subscriber failed or there is none; nothing redelivers
+ * the event then, so retrying is up to the producer.
  */
 export type EventPublisher = {
   publish(event: WinstonEvent): Promise<void>;
