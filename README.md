@@ -133,7 +133,7 @@ Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me on 2
 
 Ask Winston to remember something, or to forget it; he also saves lasting facts on his own. He keeps them in `$WINSTON_DATA_DIR/memory.json`; stop the agent before editing it by hand. See [ADR 0005](docs/adr/0005-memory.md).
 
-## Web
+## Web search
 
 Winston searches the web with `web_search` and reads pages with `web_read`. Both use [Exa](https://exa.ai), which also works without a key, at a low rate limit; set `EXA_API_KEY` to use your own account's quota instead.
 

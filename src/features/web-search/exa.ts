@@ -1,12 +1,12 @@
 import { contentText } from "@earendil-works/pi-ai";
 import { McpClient, StreamableHttpTransport, toLlmContent } from "@earendil-works/pi-mcp";
-import type { WebProvider } from "./extension.ts";
+import type { WebSearchProvider } from "./extension.ts";
 
 const SERVER_URL = "https://mcp.exa.ai/mcp";
 const TIMEOUT_MS = 30_000;
 
 /** Exa through its hosted MCP server, which, unlike its plain API, also works without a key, at a low rate limit. */
-export const createExa = (apiKey: string | undefined): WebProvider => {
+export const createExa = (apiKey: string | undefined): WebSearchProvider => {
   /** Connects for each call: calls are rare, and this leaves no session to keep alive. */
   const call = async (tool: string, args: Record<string, unknown>, signal: AbortSignal | undefined) => {
     const client = new McpClient({ name: "winston", version: "0.0.0", requestTimeoutMs: TIMEOUT_MS });
