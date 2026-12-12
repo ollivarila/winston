@@ -4,8 +4,8 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { acceptHostKey, scanHostKey } from "@earendil-works/pi-env";
-import { loadDataDir } from "../../shared/data-dir.ts";
-import { loadSandboxConfig } from "./config.ts";
+import { loadDataDir } from "../shared/data-dir.ts";
+import { loadSandboxConfig } from "../features/sandbox/config.ts";
 
 const { target: sandbox } = loadSandboxConfig(loadDataDir());
 

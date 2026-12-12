@@ -11,7 +11,7 @@ export default defineConfig({
     // `_` marks intentionally unused bindings, e.g. `await using _x = ...` held only for disposal.
     "no-underscore-dangle": "off",
   },
-  // Vertical slices: only the entry points (main.ts, config.ts) import features. The regex engine has no lookahead.
+  // Vertical slices: only src/bin/ and config.ts import features. The regex engine has no lookahead.
   overrides: [
     {
       files: ["src/features/**/*.ts"],
@@ -22,7 +22,7 @@ export default defineConfig({
             patterns: [
               { regex: String.raw`^\.\./[^.]`, message: featureImport },
               { regex: String.raw`^\.\./\.\./features/`, message: featureImport },
-              { regex: String.raw`^\.\./\.\./[^/]+$`, message: "Features never import the entry points." },
+              { regex: String.raw`^\.\./\.\./(bin/|[^/]+$)`, message: "Features never import the entry points." },
             ],
           },
         ],
@@ -34,6 +34,17 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           { patterns: [{ regex: String.raw`^\.\./`, message: "src/shared/ imports nothing outside itself." }] },
+        ],
+      },
+    },
+    {
+      files: ["src/bin/**/*.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [{ regex: String.raw`^\./`, message: "Each entry point stands alone: share through features." }],
+          },
         ],
       },
     },

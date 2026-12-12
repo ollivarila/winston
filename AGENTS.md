@@ -22,5 +22,5 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 - PR descriptions follow `.github/pull_request_template.md`.
 
-- Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/main.ts` (agent) and `src/publishers.ts` (event publishers, a separate process) wire features together; `src/config.ts` composes their configs.
+- Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/bin/` holds the entrypoints, one file per process or script (`agent.ts`, `publishers.ts`, `sandbox-trust.ts`): they wire features together, hold no logic of their own, and nothing imports them. `src/config.ts` composes the agent's config.
 - Tests colocated: `src/features/<name>/foo.test.ts`. Only test tricky logic.

@@ -4,15 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/main.ts",
-    "start:publishers": "node --env-file-if-exists=.env src/publishers.ts",
-    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "start": "node --env-file-if-exists=.env src/bin/agent.ts",
+    "start:publishers": "node --env-file-if-exists=.env src/bin/publishers.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/bin/agent.ts",
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run --passWithNoTests",
-    "sandbox:trust": "node --env-file-if-exists=.env src/features/sandbox/trust.ts"
+    "sandbox:trust": "node --env-file-if-exists=.env src/bin/sandbox-trust.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.9.1",
