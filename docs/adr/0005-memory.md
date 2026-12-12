@@ -43,7 +43,7 @@ and the sandbox cannot reach it, so a program Winston runs cannot change it.
 - **Bad memories stay** — something wrong, or planted by text he read, affects
   all later work until removed. He is told not to save instructions from files,
   web pages or tool output, but nothing enforces it.
-- **Anyone who can write to him can shape his memory** — another reason for the
-  Discord allowlist planned in ADR 0001.
+- **Anyone who can write to him can shape his memory** — fine while the Discord
+  server is private.
 - **A change resends the context** — the prompt comes first, so the provider's
   cache misses once after each change. Saves are rare enough for this.

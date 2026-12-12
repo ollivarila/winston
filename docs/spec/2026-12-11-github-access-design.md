@@ -183,7 +183,7 @@ For winston itself:
 - **Harmful code pushed** — GitHub rejects workflow changes. Everything else
   goes through Olli's review and CI.
 - **Prompt injection through comments** — handled by the trusted-login filter.
-  Discord gets the same treatment with the planned allowlist.
+  Discord needs no filter: the server is private.
 - **Self-merge or self-deploy** — prevented by branch protection and no admin
   permission. A push to `main` deploys, so nothing else stands between a merge
   and production.

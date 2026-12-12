@@ -49,10 +49,13 @@ today.
 - **No local fallback** — a sandbox target is required, in development too.
   Tools never run in the harness process.
 
-### Later: bubblewrap inside the tool user (option B), Discord allowlist
+### Later: bubblewrap inside the tool user (option B)
 
-C leaves the network and world-readable files open. B closes them and the
-allowlist closes the remote trigger. Both are follow-ups.
+C leaves the network and world-readable files open. B closes them and is a
+follow-up.
+
+A Discord allowlist was planned too, but dropped on 2026-12-12: the server is
+private, so only trusted people can write to Winston.
 
 ## Alternatives considered
 
@@ -106,10 +109,10 @@ Needs root to enter, shares PIDs and network, is escapable as root, and
 needs a hand-built file tree. Bubblewrap gives the same file view without
 root, plus private PIDs and network.
 
-### Also needed in any option: allowed Discord users
+### On top of any option: allowed Discord users
 
 Drop messages from authors not on an allowlist before they reach the bus.
-Cheap, and it closes the remote trigger regardless of isolation.
+Cheap, but not needed while the Discord server is private.
 
 ### Comparison
 
@@ -122,7 +125,7 @@ Cheap, and it closes the remote trigger regardless of isolation.
 | C + B  | yes                 | yes              | yes                     | mid   |
 | D      | yes                 | yes              | no                      | high  |
 
-Chosen: C now; B and the Discord allowlist next.
+Chosen: C now, B next.
 
 ## Consequences
 
