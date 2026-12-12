@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GithubPayload, toEvents } from "./adapter.ts";
+import { type GithubPayload, pushEvent, toEvents } from "./adapter.ts";
 
 const bot = { login: "winston[bot]" };
 const owner = { login: "owner" };
@@ -123,7 +123,74 @@ describe("toEvents", () => {
     const plain = { number: 7, title: "Bug", user: bot };
     expect(convert("issue_comment", { action: "created", issue: plain, comment })).toEqual([]);
     expect(convert("issue_comment", { action: "edited", issue, comment })).toEqual([]);
-    expect(convert("pull_request", { action: "synchronize", pull_request })).toEqual([]);
+    expect(
+      convert("pull_request", { action: "synchronize", pull_request: { ...pull_request, user: stranger } }),
+    ).toEqual([]);
     expect(convert("ping", {})).toEqual([]);
+  });
+});
+
+describe("pull request lifecycle", () => {
+  const withHead = { ...pull_request, head: { ref: "feat/thing", sha: "abc" }, updated_at: at };
+
+  const one = (action: string) => convert("pull_request", { action, pull_request: withHead })[0];
+
+  it("reports an open, a ready-for-review, a draft and a push to the branch", () => {
+    expect(one("opened")).toMatchObject({ id: "o/r:opened:7", type: "github.pr.opened", time: at });
+    expect(one("ready_for_review")).toMatchObject({ id: `o/r:ready_for_review:7:${at}`, type: "github.pr.ready" });
+    expect(one("converted_to_draft")).toMatchObject({ id: `o/r:converted_to_draft:7:${at}`, type: "github.pr.draft" });
+    expect(one("synchronize")?.data).toMatchObject({ after: "abc" });
+    expect(one("synchronize")?.type).toBe("github.pr.synchronize");
+  });
+
+  it("reports a resolved and an unresolved review thread", () => {
+    const thread = {
+      id: "t1",
+      path: "src/a.ts",
+      line: 3,
+      comments: [{ id: 2, user: owner, body: "rename this", created_at: at }],
+    };
+    const [resolved] = convert("pull_request_review_thread", {
+      action: "resolved",
+      pull_request: withHead,
+      thread: { ...thread, isResolved: true },
+    } as GithubPayload);
+    expect(resolved).toMatchObject({
+      id: "o/r:review_thread:t1:resolved",
+      type: "github.pr.review_thread",
+      data: { pr: { ...pr, branch: "feat/thing" }, id: "t1", resolved: true, path: "src/a.ts", line: 3 },
+    });
+    expect(resolved?.data).toMatchObject({ body: "rename this" });
+  });
+});
+
+describe("pushEvent", () => {
+  const pushed = {
+    repository,
+    ref: "refs/heads/main",
+    before: "aaa",
+    after: "bbb",
+    commits: [{ id: "bbb", message: "Add thing\n\nLong body", timestamp: at }],
+    sender: owner,
+  };
+
+  it("reports a branch push with its commits", () => {
+    const [event] = pushEvent(pushed);
+    expect(event).toMatchObject({
+      id: "o/r:push:aaa:bbb",
+      type: "github.push",
+      time: at,
+      data: { repo: "o/r", branch: "main", before: "aaa", after: "bbb", author: "owner" },
+    });
+    expect(event?.data).toMatchObject({ commits: [{ id: "bbb", message: "Add thing", time: at }] });
+  });
+
+  it("ignores tags", () => {
+    expect(pushEvent({ ...pushed, ref: "refs/tags/v1" })).toEqual([]);
+  });
+
+  it("keeps a forced push to the same position apart", () => {
+    const [event] = pushEvent({ ...pushed, before: "ccc" });
+    expect(event?.id).toBe("o/r:push:ccc:bbb");
   });
 });

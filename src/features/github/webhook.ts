@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { EventPublisher } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { WebhookHandler } from "../../shared/webhook.ts";
-import { type GithubPayload, toEvents } from "./adapter.ts";
+import { type GithubPayload, pushEvent, toEvents } from "./adapter.ts";
 import type { Github } from "./client.ts";
 import type { GithubWebhookConfig } from "./config.ts";
 
@@ -25,7 +25,15 @@ export const createGithubWebhook =
       return 400;
     }
     const type = String(headers["x-github-event"]);
-    const events = toEvents(type, payload, { bot: await github.botLogin(), trusted: trustedLogin });
+    const bot = await github.botLogin();
+    // A push is nobody's request: hearing about our own would be us reacting to ourselves. Dependabot's are noise.
+    const ignored = new Set([bot, "dependabot[bot]"]);
+    const events =
+      type === "push" && !ignored.has(payload.sender?.login ?? "")
+        ? pushEvent(payload)
+        : type !== "push"
+          ? toEvents(type, payload, { bot, trusted: trustedLogin })
+          : [];
     log.info("github.webhook", {
       delivery: headers["x-github-delivery"],
       type,
