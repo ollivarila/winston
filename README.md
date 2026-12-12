@@ -75,7 +75,9 @@ Config comes from env vars, listed in [.env.example](.env.example).
 
 Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@webhook`).
 
-A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its instance added to `UNITS` in the deploy step (it reuses the `winston-publisher@` unit template).
+A release counts as up once every service has logged `winston.up` or `publisher.up` and then keeps running for a while. Otherwise the deploy fails and puts the previous release back, its unit files included. State is not rolled back. The CI log only says which service failed; the reason is in the journal on the server (`journalctl --user -t winston`).
+
+A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its instance added to `units` in `deploy/release.sh` (it reuses the `winston-publisher@` unit template).
 
 ## Operate
 

@@ -43,8 +43,18 @@ jobs:
           rm -rf node_modules && pnpm install --frozen-lockfile --prod
           mkdir -p bundle/bin
           cp "$(command -v node)" bundle/bin/node
-          cp -r src package.json node_modules bundle/
+          cp -r src deploy package.json node_modules bundle/
           tar -czf winston.tar.gz -C bundle .
+      # Unpacked elsewhere and without config, every entry point must load all its modules and then ask for config.
+      # Catches what the tests cannot, such as a dev dependency used at runtime.
+      - name: Check the bundle
+        run: |
+          app="$RUNNER_TEMP/winston" && mkdir "$app" && tar -xzf winston.tar.gz -C "$app"
+          for entry in "$app"/src/bin/*.ts; do
+            echo "${entry##*/}"
+            output=$(cd "$app" && env -i timeout 30 bin/node "$entry" 2>&1 </dev/null || true)
+            grep -qE '(is|are) required$' <<<"$output" || { echo "$output"; exit 1; }
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: winston-bundle
@@ -61,7 +71,6 @@ jobs:
     env:
       RELEASE: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: winston-bundle
@@ -90,17 +99,9 @@ jobs:
 
       - name: Upload release
         run: |
-          ssh home "mkdir -p ~/winston/releases/$RELEASE ~/winston/data ~/.config/systemd/user"
+          ssh home "mkdir -p ~/winston/releases/$RELEASE ~/winston/data"
           scp winston.tar.gz home:winston/releases/$RELEASE.tar.gz
           ssh home "tar -xzf ~/winston/releases/$RELEASE.tar.gz -C ~/winston/releases/$RELEASE && rm ~/winston/releases/$RELEASE.tar.gz"
 
-      - name: Swap release and restart
-        run: |
-          scp deploy/winston.service deploy/winston-publisher@.service home:.config/systemd/user/
-          ssh home "ln -sfn ~/winston/releases/$RELEASE ~/winston/current.tmp && mv -T ~/winston/current.tmp ~/winston/current"
-          UNITS="winston winston-publisher@discord winston-publisher@webhook"
-          # GitHub polling is gone; drop this line once deployed.
-          ssh home "export XDG_RUNTIME_DIR=/run/user/\$(id -u) && systemctl --user disable --now winston-publisher@github || true"
-          ssh home "export XDG_RUNTIME_DIR=/run/user/\$(id -u) && systemctl --user daemon-reload && systemctl --user enable $UNITS && systemctl --user restart $UNITS"
-          # Keep the 5 newest releases.
-          ssh home 'cd ~/winston/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
+      - name: Swap release, restart and check
+        run: ssh home "~/winston/releases/$RELEASE/deploy/release.sh $RELEASE"
