@@ -16,7 +16,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, but t
 
 ## Conventions
 
-- Docs in `docs/` (`prd.md`, `features/`, `adr/`, `plan/`) are the source of truth for behavior but should be used alongside source code because it will not document all edge cases. The PRD says what the product is and why, not its exact features; user stories and acceptance criteria live only in `docs/features/<name>.md`, one per folder in `src/features/` and with the same name. Change the doc in the same commit as the behavior. Docs never reference our own source code.
+- Docs in `docs/` (`prd.md`, `features/`, `adr/`, `plan/`, `setup.md`) are the source of truth for behavior but should be used alongside source code because it will not document all edge cases. The PRD says what the product is and why, not its exact features; user stories and acceptance criteria live only in `docs/features/<name>.md`, one per folder in `src/features/` and with the same name. Change the doc in the same commit as the behavior. Docs never reference our own source code.
 - New feature or change to the application behavior excluding small fixes should always be driven by a change in the requirements, thus requiring change in the documentation.
 - We partition things together that change together i.e. features.
 
