@@ -3,7 +3,8 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import { loadConfig } from "../config.ts";
 import { startWinston } from "../features/agent/winston.ts";
 import { connectDiscord, createDiscordExtension } from "../features/discord/discord.ts";
-import { startEventBus } from "../features/events/setup.ts";
+import { eventSocketPath, openEventBus } from "../features/events/bus.ts";
+import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
 import { connectMcp, defaultMcpServers, loadMcpConfig } from "../features/mcp/mcp.ts";
@@ -37,11 +38,9 @@ await using winston = await startWinston(
   },
   context,
 );
-// All events come in through the socket; see publishers.ts.
-await using _bus = await startEventBus(
-  { conversation: winston.root, storage: winston.storage, dataDir: config.dataDir },
-  context,
-);
+// All events come in through the bus's socket; see publishers.ts.
+await using bus = await openEventBus(eventSocketPath(config.dataDir));
+await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
 log.info("winston.up", { model: config.model });
 
 await untilStopped();

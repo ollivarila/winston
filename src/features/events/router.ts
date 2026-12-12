@@ -1,8 +1,9 @@
 import { type Context, withAbortSignal } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationHandle, EntryRecord, Storage } from "@earendil-works/pi-durable";
-import type { MessageBus, WinstonEvent } from "../../shared/events.ts";
+import type { WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
+import type { EventBus } from "./bus.ts";
 
 export type EventRouter = {
   /** Resolves once every reaction started so far has settled and been logged. */
@@ -14,7 +15,7 @@ export type EventRouter = {
 export const EVENT_ENTRY_KIND = "winston.event";
 
 export type EventRouterOptions = {
-  readonly bus: MessageBus;
+  readonly bus: EventBus;
   readonly conversation: Pick<ConversationHandle, "submit">;
   /** For reading the answer of a settled run; read-only. */
   readonly storage: Pick<Storage, "entry">;

@@ -20,13 +20,3 @@ export type WinstonEvent = {
 export type EventPublisher = {
   publish(event: WinstonEvent): Promise<void>;
 };
-
-export type EventHandler = (event: WinstonEvent) => Promise<void>;
-
-/**
- * Delivers every event to every subscriber. A handler acknowledges an event by resolving. When a producer retries, all
- * subscribers get the event again, including those that acknowledged it, so handlers must be idempotent.
- */
-export type MessageBus = {
-  subscribe(handler: EventHandler): () => void;
-};

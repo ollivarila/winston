@@ -28,8 +28,9 @@ The publisher saves the id of the last message it handled. A new message or a
 reconnect makes it read the channel from there, so messages posted during
 downtime are answered later.
 
-### The agent listens on a Unix socket, speaking HTTP
+### The bus listens on a Unix socket, speaking HTTP
 
+The bus lives in the agent, and its socket is the only way to put events on it.
 One request per event. The answer says what happened to it:
 
 - **202** — stored durably by the agent.
