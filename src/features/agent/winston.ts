@@ -9,6 +9,7 @@ import {
   defineExtension,
   type Extension,
   Harness,
+  type Harness as HarnessType,
   type Registry,
   section,
   type Storage,
@@ -31,6 +32,8 @@ const COMPACT_AT_TOKENS = 300_000;
 export type Winston = AsyncDisposable & {
   /** The root conversation events are fed into. */
   readonly root: ConversationHandle;
+  /** To watch the root conversation from the outside. */
+  readonly harness: Pick<HarnessType, "observeConversation">;
   readonly storage: Storage;
 };
 
@@ -91,6 +94,7 @@ export const startWinston = async (
 
   return {
     root,
+    harness,
     storage,
     [Symbol.asyncDispose]: () => harness.close(context),
   };
