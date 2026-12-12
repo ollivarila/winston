@@ -16,7 +16,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, but t
 
 ## Conventions
 
-- Docs in `docs/` (`adr/`, `spec/`, `plan/`, `prd.md`) are the source of truth. Docs never reference our own source code.
+- Docs in `docs/` (`prd.md`, `features/`, `adr/`, `plan/`) are the source of truth. The PRD says what the product is and why, not its exact features; user stories and acceptance criteria live only in `docs/features/<name>.md`, one per folder in `src/features/` and with the same name. Change the doc in the same commit as the behavior. Docs never reference our own source code.
 
 - Public repo: never commit environment details (IPs, domains, ports, usernames, keys, absolute paths, personal info; short hostnames are fine). Deploy config comes from GHA secrets, runtime config from env vars. Check new files for these before committing.
 

@@ -1,8 +1,6 @@
 # ADR 0001: Tool isolation on zeus
 
 **Date:** 2026-12-09
-**Status:** Accepted
-**Owner:** Olli Varila
 **Related:** none yet
 
 ## Context

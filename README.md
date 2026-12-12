@@ -54,7 +54,7 @@ flowchart LR
 3. The harness calls the model and runs the tools it asks for. Winston answers through tools as well: a Discord message, a PR comment, a push.
 4. Longer work goes to subagents, several at once if needed. They run in the background, so the root conversation stays small and free for new events, and gets only their replies. It can answer their questions and correct them while they work.
 
-The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md), [subagents](docs/adr/0006-subagents.md).
+The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md), [subagents](docs/adr/0006-subagents.md), [GitHub access](docs/adr/0007-github-access.md). What each feature does is in [docs/features](docs/features), and why Winston exists in the [PRD](docs/prd.md).
 
 ## Glossary
 
@@ -152,7 +152,7 @@ hooks.example.com {
 
 ## GitHub
 
-See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
+See [ADR 0007](docs/adr/0007-github-access.md). One-time:
 
 1. Create a GitHub App. Repository permissions: Contents write, Pull requests write, Checks read, Commit statuses read, Issues read (needed for the webhooks of PR comments), plus Metadata read, which GitHub grants with the rest. Nothing else, in particular not Workflows.
 2. Install it on the repos winston may work on ("only select repositories"). Put its private key at `GITHUB_APP_PRIVATE_KEY` (mode 600, harness user) and set the `GITHUB_*` vars in the env file.

@@ -1,8 +1,5 @@
 # PRD: Winston
 
-**Status:** Draft
-**Owner:** Olli Varila
-
 ## Description: what is it?
 
 Winston is a personal agent assistant that is always on. He receives events from various sources

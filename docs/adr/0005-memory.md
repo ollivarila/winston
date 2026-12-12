@@ -1,8 +1,6 @@
 # ADR 0005: Long-term memory
 
 **Date:** 2026-12-12
-**Status:** Accepted
-**Owner:** Olli Varila
 **Related:** [ADR 0001: Tool isolation](0001-tool-isolation.md) · [ADR 0004: Cron jobs](0004-cron.md)
 
 ## Context

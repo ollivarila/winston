@@ -1,9 +1,7 @@
 # ADR 0003: Webhooks
 
 **Date:** 2026-12-12
-**Status:** Accepted
-**Owner:** Olli Varila
-**Related:** [Spec: GitHub access](../spec/2026-12-11-github-access-design.md) ·
+**Related:** [ADR 0007: GitHub access](0007-github-access.md) ·
 [ADR 0002: Event socket](0002-event-socket.md)
 
 ## Context
