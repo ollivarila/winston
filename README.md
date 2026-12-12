@@ -1,6 +1,12 @@
 # winston
 
-Durable personal agent on zeus, built on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable). Inference via OpenRouter.
+Personal agent that is always on. He reacts to events, such as a Discord message, a PR review or a job he scheduled, and works on his own until it is done. Runs on zeus, built on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable), with inference via OpenRouter.
+
+## Docs
+
+- [PRD](docs/prd.md): what winston is and why.
+- [Features](docs/features): what each part does, with user stories and acceptance criteria. One doc per folder in `src/features/`.
+- [ADRs](docs/adr): design decisions and their reasons.
 
 ## Architecture
 
@@ -54,8 +60,6 @@ flowchart LR
 3. The harness calls the model and runs the tools it asks for. Winston answers through tools as well: a Discord message, a PR comment, a push.
 4. Longer work goes to subagents, several at once if needed. They run in the background, so the root conversation stays small and free for new events, and gets only their replies. It can answer their questions and correct them while they work.
 
-The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md), [subagents](docs/adr/0006-subagents.md), [GitHub access](docs/adr/0007-github-access.md). What each feature does is in [docs/features](docs/features), and why Winston exists in the [PRD](docs/prd.md).
-
 ## Glossary
 
 | Term              | Meaning                                                                                                  |
@@ -78,7 +82,7 @@ The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), 
 | MCP server        | A remote service that offers the agent more tools, e.g. Context7 for library docs                        |
 | Compaction        | Replacing older messages with a summary when the context gets too large                                  |
 
-## Dev
+## Run
 
 ```sh
 pnpm install
@@ -103,6 +107,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_MODEL`          | `deepseek/deepseek-v4.1-flash-1017`                       |
 | `TZ`                     | process time zone `Intl` reports; cron uses it            |
 | `EXA_API_KEY`            | unset; web search works without it, at a low rate limit   |
+| `CONTEXT7_API_KEY`       | unset; library docs work without it, at a low rate limit  |
 | `DISCORD_BOT_TOKEN`      | required                                                  |
 | `DISCORD_CHANNEL_ID`     | required                                                  |
 | `GITHUB_APP_ID`          | required                                                  |
@@ -114,32 +119,20 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WEBHOOK_PORT`           | required                                                  |
 | `GITHUB_WEBHOOK_SECRET`  | required; same as in the App's webhook settings           |
 
-## Events
+## Setup
 
-The agent runs as one process, and each publisher (Discord, webhooks) as its own process that sends events to the agent. The agent itself only sends to Discord and shows its status there. The bot needs the Message Content intent and the Read Message History permission. See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
+### Server
 
-```sh
-curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
-  -d '{"id":"1","source":"manual","type":"test.ping","time":"2026-12-12T00:00:00Z"}'
-```
+1. Create the sandbox user and its SSH key as in [ADR 0001](docs/adr/0001-tool-isolation.md), then run `pnpm sandbox:trust` once.
+2. Create `~/winston/env` (mode 600) with every required variable above. The services won't start without them.
 
-202 means every subscriber acknowledged the event, so the router has stored it in the conversation. 400 and 413 will never be accepted, 503 means try again. The bus itself stores nothing. An event with a `source` and `id` seen before is dropped.
+### Discord
 
-## Cron jobs
+The bot needs the Message Content intent and the Read Message History permission. Without the permission Discord returns no messages, and no error.
 
-Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me on 2026-03-01 at 17". A repeating job has five cron fields; a job that runs once needs an ISO 8601 date and time. He keeps the jobs in `$WINSTON_DATA_DIR/cron.json`; stop the agent before editing it by hand. Runs missed while the agent was down give one late event. See [ADR 0004](docs/adr/0004-cron.md).
+### Webhooks
 
-## Memory
-
-Ask Winston to remember something, or to forget it; he also saves lasting facts on his own. He keeps them in `$WINSTON_DATA_DIR/memory.json`; stop the agent before editing it by hand. See [ADR 0005](docs/adr/0005-memory.md).
-
-## Web search
-
-Winston searches the web with `web_search` and reads pages with `web_read`. Both use [Exa](https://exa.ai), which also works without a key, at a low rate limit; set `EXA_API_KEY` to use your own account's quota instead.
-
-## Webhooks
-
-The webhook publisher passes each request to the handler of its path; see [ADR 0003](docs/adr/0003-webhooks.md). `/github` is the only one so far. GitHub does not resend webhooks missed while something was down; resend them from the App's settings (Advanced → Recent Deliveries). It should listen on an address that only the forwarding machine can reach. With Caddy there:
+The webhook publisher should listen on an address that only the forwarding machine can reach. With Caddy there:
 
 ```
 hooks.example.com {
@@ -150,9 +143,9 @@ hooks.example.com {
 }
 ```
 
-## GitHub
+### GitHub
 
-See [ADR 0007](docs/adr/0007-github-access.md). One-time:
+The reasons are in [ADR 0007](docs/adr/0007-github-access.md).
 
 1. Create a GitHub App. Repository permissions: Contents write, Pull requests write, Checks read, Commit statuses read, Issues read (needed for the webhooks of PR comments), plus Metadata read, which GitHub grants with the rest. Nothing else, in particular not Workflows.
 2. Install it on the repos winston may work on ("only select repositories"). Put its private key at `GITHUB_APP_PRIVATE_KEY` (mode 600, harness user) and set the `GITHUB_*` vars in the env file.
@@ -162,10 +155,40 @@ See [ADR 0007](docs/adr/0007-github-access.md). One-time:
 
 ## Deploy
 
-Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@webhook`). A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its instance added to `UNITS` in the deploy step (it reuses the `winston-publisher@` unit template). Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@webhook`).
 
-Grafana dashboard: `deploy/grafana/winston-logs.json`, in the v2 dashboard schema (`elements`/`layout`, not the older `panels`). Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
+Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
-Logs are one JSON object per line (`level`, `event`, fields), e.g. `event.received` and `event.done` (once per event), `event.duplicate` (a resent one, dropped), `event.rejected` (not a valid event, dropped), `context.request` (estimated tokens per part of the context), `context.compact`, `model.response` (tokens, context size, cost), `tool.result` (tool, ok, `durationMs`), `harness.report`. Others report failures and connections: `event.failed`, `event.unanswered`, `event.delivery_failed`, `github.webhook`, `webhook.received`, `webhook.failed`, `discord.*`, `mcp.*`, `subagent.*`, `cron.publish_failed`, `winston.up`, `publisher.up`. The dashboard's metrics are computed from these in Loki.
+A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its instance added to `UNITS` in the deploy step (it reuses the `winston-publisher@` unit template).
 
-One-time on the server: create `~/winston/env` (mode 600) with `OPENROUTER_API_KEY=...`. The service won't start without it.
+## Operate
+
+**Send an event by hand**, as the harness user:
+
+```sh
+curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
+  -d '{"id":"1","source":"manual","type":"test.ping","time":"2026-12-12T00:00:00Z"}'
+```
+
+202 means it is stored, 400 and 413 that it will never be accepted, 503 try again. Use a new `id` each time: one seen before is dropped.
+
+**Edit jobs or memories by hand** in `cron.json` and `memory.json` in `$WINSTON_DATA_DIR`. Stop the agent first. Usually it is easier to ask Winston.
+
+**Resend a missed GitHub webhook** from the App's settings (Advanced → Recent Deliveries). GitHub does not do it by itself.
+
+**Logs** are one JSON object per line (`level`, `event`, fields):
+
+| Event                                                                 | Meaning                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------- |
+| `event.received`, `event.done`                                        | An event came in, and was handled; once per event |
+| `event.duplicate`                                                     | A resent event, dropped                           |
+| `event.rejected`                                                      | Not a valid event, dropped                        |
+| `event.failed`, `event.unanswered`, `event.delivery_failed`           | An event could not be handled or stored           |
+| `context.request`, `context.compact`                                  | Estimated tokens per part of the context          |
+| `model.response`                                                      | Tokens, context size and cost                     |
+| `tool.result`                                                         | Tool, `ok` and `durationMs`                       |
+| `harness.report`                                                      | A failure inside the harness                      |
+| `webhook.*`, `github.*`, `discord.*`, `mcp.*`, `subagent.*`, `cron.*` | Activity and failures of that feature             |
+| `winston.up`, `publisher.up`                                          | A process started                                 |
+
+**Dashboard**: paste `deploy/grafana/winston-logs.json` into a Grafana dashboard's JSON model (Edit → Settings → JSON Model). It is in the v2 schema (`elements`/`layout`, not the older `panels`) and uses the default Loki datasource.
