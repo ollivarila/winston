@@ -75,13 +75,6 @@ export type GithubPayload = {
   };
 };
 
-export type GithubLogins = {
-  /** The App's own login; only its PRs are reported. */
-  readonly bot: string;
-  /** The one other user whose actions are reported. Anyone else's text could be a prompt injection. */
-  readonly trusted: string;
-};
-
 /**
  * Turns a GitHub webhook into our events; none for what we do not report. Ids come from GitHub's own ids, so a webhook
  * that is delivered again gives the same event.
@@ -273,6 +266,13 @@ type Pull = {
 };
 
 type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
+
+type GithubLogins = {
+  /** The App's own login; only its PRs are reported. */
+  readonly bot: string;
+  /** The one other user whose actions are reported. Anyone else's text could be a prompt injection. */
+  readonly trusted: string;
+};
 
 /**
  * An event when the PR's head conflicts with its base, so a rebase is done before a merge is attempted. GitHub reports

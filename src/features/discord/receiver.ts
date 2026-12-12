@@ -13,9 +13,6 @@ export type ChannelMessage = Pick<APIMessage, "id" | "channel_id" | "timestamp" 
   readonly attachments: readonly Pick<APIMessage["attachments"][number], "filename" | "url">[];
 };
 
-/** Reads the channel: the newest messages, or with `after` the ones that directly follow that id, in any order. */
-export type FetchMessages = (query: { after?: string; limit: number }) => Promise<readonly ChannelMessage[]>;
-
 /** The channel as the receiver sees it; Discord, or a fake in tests. */
 export type ChannelFeed = {
   readonly fetch: FetchMessages;
@@ -142,6 +139,9 @@ export const startDiscordReceiver = (
     },
   };
 };
+
+/** Reads the channel: the newest messages, or with `after` the ones that directly follow that id, in any order. */
+type FetchMessages = (query: { after?: string; limit: number }) => Promise<readonly ChannelMessage[]>;
 
 const toEvent = (message: ChannelMessage): WinstonEvent => ({
   id: message.id,

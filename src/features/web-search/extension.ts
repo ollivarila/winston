@@ -1,12 +1,6 @@
 import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 
-export type WebQuery = {
-  readonly query: string;
-  /** What the agent wants to find out. */
-  readonly goal: string;
-};
-
 /** A service that searches the web and reads pages. Answers in text for the model; throws when it cannot answer. */
 export type WebSearchProvider = {
   search(query: WebQuery, signal: AbortSignal | undefined): Promise<string>;
@@ -53,5 +47,11 @@ export const createWebSearchExtension = (provider: WebSearchProvider): Extension
       ),
     ],
   });
+
+type WebQuery = {
+  readonly query: string;
+  /** What the agent wants to find out. */
+  readonly goal: string;
+};
 
 const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });

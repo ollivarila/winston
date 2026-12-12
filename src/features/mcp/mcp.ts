@@ -23,13 +23,6 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const FIRST_RETRY_MS = 5_000;
 const MAX_RETRY_MS = 5 * 60_000;
 
-/** One `mcpServers` entry: the same shape Claude and Cursor use, validated by pi-mcp. Only http servers are supported. */
-export type McpServerEntry = Record<string, unknown>;
-
-export type McpConfig = {
-  readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
-};
-
 /**
  * The servers Winston uses, hardcoded. Their names become tool name and namespace prefixes
  * (`mcp__<server>__<tool>`), so they are letters, digits, `_` and `-`.
@@ -121,6 +114,13 @@ export const connectMcp = async (
       await Promise.all(started.map(({ connection }) => connection.close()));
     },
   };
+};
+
+/** One `mcpServers` entry: the same shape Claude and Cursor use, validated by pi-mcp. Only http servers are supported. */
+type McpServerEntry = Record<string, unknown>;
+
+type McpConfig = {
+  readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
 };
 
 /** Replaces `${VAR}` in strings the entry holds, so secrets stay in the env rather than in the code. */

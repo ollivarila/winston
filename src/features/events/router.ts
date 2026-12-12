@@ -7,20 +7,6 @@ import type { EventBus } from "./bus.ts";
 
 export const EVENT_ENTRY_KIND = "winston.event";
 
-export type EventRouter = {
-  /** Resolves once every reaction started so far has settled and been logged. */
-  settled(): Promise<void>;
-  /** Unsubscribes and stops waiting on running reactions. */
-  [Symbol.asyncDispose](): Promise<void>;
-};
-
-export type EventRouterOptions = {
-  readonly bus: EventBus;
-  readonly conversation: Pick<ConversationHandle, "id" | "submit">;
-  /** For recognizing duplicates and reading the answer of a settled run; read-only. */
-  readonly storage: Pick<Storage, "entry" | "submissionByRequest">;
-};
-
 /**
  * Bus subscriber that routes events to a conversation; for now there is only one. Each event is durably admitted before
  * it is acknowledged, and keyed by `source:id`, so a redelivered event is never answered twice.
@@ -82,6 +68,20 @@ export const startEventRouter = ({ bus, conversation, storage }: EventRouterOpti
       await Promise.all(inFlight);
     },
   };
+};
+
+type EventRouterOptions = {
+  readonly bus: EventBus;
+  readonly conversation: Pick<ConversationHandle, "id" | "submit">;
+  /** For recognizing duplicates and reading the answer of a settled run; read-only. */
+  readonly storage: Pick<Storage, "entry" | "submissionByRequest">;
+};
+
+type EventRouter = {
+  /** Resolves once every reaction started so far has settled and been logged. */
+  settled(): Promise<void>;
+  /** Unsubscribes and stops waiting on running reactions. */
+  [Symbol.asyncDispose](): Promise<void>;
 };
 
 const formatEvent = (event: WinstonEvent): string => {

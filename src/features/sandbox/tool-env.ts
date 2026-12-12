@@ -2,11 +2,6 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { RemoteExecutionEnv, sshConnection } from "@earendil-works/pi-env";
 import type { SandboxConfig } from "./config.ts";
 
-export type ToolEnv = AsyncDisposable & {
-  /** Builds the environment for one tool call. */
-  readonly create: (cwd: string | undefined) => ExecutionEnv;
-};
-
 /**
  * Where tools run: a pi-env daemon started over SSH as the sandbox user, so tools never share the harness's UID,
  * files or environment.
@@ -21,4 +16,9 @@ export const openToolEnv = ({ target, workspace, timeZone }: SandboxConfig): Too
       new RemoteExecutionEnv({ connection, id: "pi-env:winston-sandbox", cwd: cwd ?? workspace, shellEnv }),
     [Symbol.asyncDispose]: () => connection.close(),
   };
+};
+
+type ToolEnv = AsyncDisposable & {
+  /** Builds the environment for one tool call. */
+  readonly create: (cwd: string | undefined) => ExecutionEnv;
 };

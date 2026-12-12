@@ -34,22 +34,6 @@ export type Winston = AsyncDisposable & {
   readonly storage: Storage;
 };
 
-export type WinstonOptions = {
-  readonly dataDir: string;
-  readonly model: string;
-  /** The agent's cwd. */
-  readonly workspace: string;
-  /** Builds the environment tools run in, from the conversation's cwd. */
-  readonly env: (cwd: string | undefined) => ExecutionEnv;
-  /** May already hold extensions, and may get more while the agent runs. */
-  readonly registry: Registry;
-  /** For every conversation. */
-  readonly extensions: readonly Extension[];
-  /** For the root conversation only, not its subagents. */
-  readonly rootExtensions: readonly Extension[];
-  readonly onReport: HarnessOptions["onReport"];
-};
-
 /** The harness only takes a reserve counted back from the window. Small windows keep the default reserve. */
 export const compactionReserve = (contextWindow: number): number =>
   Math.max(contextWindow - COMPACT_AT_TOKENS, DEFAULT_COMPACTION_POLICY.reserveTokens);
@@ -110,6 +94,22 @@ export const startWinston = async (
     storage,
     [Symbol.asyncDispose]: () => harness.close(context),
   };
+};
+
+type WinstonOptions = {
+  readonly dataDir: string;
+  readonly model: string;
+  /** The agent's cwd. */
+  readonly workspace: string;
+  /** Builds the environment tools run in, from the conversation's cwd. */
+  readonly env: (cwd: string | undefined) => ExecutionEnv;
+  /** May already hold extensions, and may get more while the agent runs. */
+  readonly registry: Registry;
+  /** For every conversation. */
+  readonly extensions: readonly Extension[];
+  /** For the root conversation only, not its subagents. */
+  readonly rootExtensions: readonly Extension[];
+  readonly onReport: HarnessOptions["onReport"];
 };
 
 /** What the root conversation and its subagents have in common. */

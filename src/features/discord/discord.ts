@@ -23,14 +23,6 @@ export type Discord = AsyncDisposable & {
   readonly presence: PresencePublisher;
 };
 
-/** What the status shows while the agent works; see `createPresenceExtension`. */
-export type PresenceOptions = {
-  /** Shown while nothing is running. Without it the bot just shows as online. */
-  readonly idle?: string;
-  /** Show the tool's command or path next to its name. */
-  readonly showDetail?: boolean;
-};
-
 /** Logs in, for sending and the status. Incoming messages go to the receiver, in the Discord publisher process. */
 export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promise<Discord> => {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
@@ -156,4 +148,12 @@ export const createPresenceExtension = (
       }),
     ],
   });
+};
+
+/** What the status shows while the agent works; see `createPresenceExtension`. */
+type PresenceOptions = {
+  /** Shown while nothing is running. Without it the bot just shows as online. */
+  readonly idle?: string;
+  /** Show the tool's command or path next to its name. */
+  readonly showDetail?: boolean;
 };

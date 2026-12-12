@@ -3,15 +3,6 @@ import { type GithubConfig, loadGithubConfig } from "./features/github/config.ts
 import { loadSandboxConfig, type SandboxConfig } from "./features/sandbox/config.ts";
 import { loadDataDir } from "./shared/data-dir.ts";
 
-export type Config = {
-  readonly dataDir: string;
-  readonly model: string;
-  readonly sandbox: SandboxConfig;
-  readonly discord: DiscordConfig;
-  readonly github: GithubConfig;
-  readonly exaApiKey: string | undefined;
-};
-
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const dataDir = loadDataDir(env);
   return {
@@ -22,4 +13,13 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     github: loadGithubConfig(dataDir, env),
     exaApiKey: env.EXA_API_KEY,
   };
+};
+
+type Config = {
+  readonly dataDir: string;
+  readonly model: string;
+  readonly sandbox: SandboxConfig;
+  readonly discord: DiscordConfig;
+  readonly github: GithubConfig;
+  readonly exaApiKey: string | undefined;
 };
