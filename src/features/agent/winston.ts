@@ -5,10 +5,10 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import {
   type ConversationHandle,
   type HarnessOptions,
-  createRegistry,
   defineExtension,
   type Extension,
   Harness,
+  type Registry,
   section,
   type Storage,
 } from "@earendil-works/pi-durable";
@@ -42,19 +42,20 @@ export type WinstonOptions = {
   readonly workspace: string;
   /** Builds the environment tools run in, from the conversation's cwd. */
   readonly env: (cwd: string | undefined) => ExecutionEnv;
+  /** May already hold extensions, and may get more while the agent runs. */
+  readonly registry: Registry;
   readonly extensions: readonly Extension[];
   readonly onReport: HarnessOptions["onReport"];
 };
 
 /** Opens storage, the harness and the root conversation, and resumes pending work. */
 export const startWinston = async (
-  { dataDir, model, workspace, env, extensions, onReport }: WinstonOptions,
+  { dataDir, model, workspace, env, registry, extensions, onReport }: WinstonOptions,
   context: Context,
 ): Promise<Winston> => {
   const models = createModels();
   models.setProvider(openrouterProvider()); // reads OPENROUTER_API_KEY
 
-  const registry = createRegistry();
   registry.install(CodingTools);
   // Installed after CodingTools: an extension's tool replaces an earlier one of the same name (e.g. bash).
   registry.install(WinstonPersona);
