@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { loadConfig } from "../config.ts";
 import { startWinston } from "../features/agent/winston.ts";
-import { connectDiscord, createDiscordExtension, forwardDiscordMessages } from "../features/discord/discord.ts";
+import { connectDiscord, createDiscordExtension } from "../features/discord/discord.ts";
 import { startEventBus } from "../features/events/setup.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
@@ -18,7 +18,6 @@ const config = loadConfig();
 // Disposed in reverse order on exit, or if a later step fails.
 await using toolEnv = openToolEnv(config.sandbox);
 const registry = createRegistry();
-// Before Discord: messages that arrive between its login and the forwarding below are lost, so nothing slow goes there.
 await using _mcp = await connectMcp(loadMcpConfig(defaultMcpServers()), (extension) => registry.install(extension));
 await using discord = await connectDiscord(config.discord);
 const github = new Github(config.github);
@@ -38,11 +37,11 @@ await using winston = await startWinston(
   },
   context,
 );
-await using bus = await startEventBus(
+// All events come in through the socket; see publishers.ts.
+await using _bus = await startEventBus(
   { conversation: winston.root, storage: winston.storage, dataDir: config.dataDir },
   context,
 );
-forwardDiscordMessages(discord, bus);
 log.info("winston.up", { model: config.model });
 
 await untilStopped();

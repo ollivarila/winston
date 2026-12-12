@@ -35,7 +35,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 
 ## Events
 
-Two processes: the agent, and the publishers that watch outside sources (GitHub for now; Discord still runs in the agent). See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
+Two processes: the agent, and the publishers that watch outside sources (Discord and GitHub). The agent itself only sends to Discord and shows its status there. The bot needs the Message Content intent and the Read Message History permission. See [ADR 0002](docs/adr/0002-event-socket.md). Anything running as the same user can send the agent an event:
 
 ```sh
 curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \

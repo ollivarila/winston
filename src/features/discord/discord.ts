@@ -9,21 +9,10 @@ import {
   ToolTask,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
-import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
+import { Client, Events, GatewayIntentBits } from "discord.js";
 import { log } from "../../shared/log.ts";
+import type { DiscordConfig } from "./config.ts";
 import { clientSink, createPresencePublisher, describeCall, presenceFor, type PresencePublisher } from "./presence.ts";
-
-export type DiscordConfig = {
-  readonly token: string;
-  readonly channelId: string;
-};
-
-export const loadDiscordConfig = (env: NodeJS.ProcessEnv = process.env): DiscordConfig => {
-  const { DISCORD_BOT_TOKEN: token, DISCORD_CHANNEL_ID: channelId } = env;
-  if (!token || !channelId) throw new Error("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID are required");
-  return { token, channelId };
-};
 
 export type Discord = AsyncDisposable & {
   readonly client: Client;
@@ -42,11 +31,9 @@ export type PresenceOptions = {
   readonly showDetail?: boolean;
 };
 
-/** Logs in. Needs the privileged Message Content intent enabled for the bot in the Discord developer portal. */
+/** Logs in, for sending and the status. Incoming messages go to the receiver, in the publisher process. */
 export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promise<Discord> => {
-  const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
-  });
+  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
   const ready = new Promise<void>((resolve) =>
     client.once(Events.ClientReady, (readyClient) => {
       log.info("discord.ready", { user: readyClient.user.tag });
@@ -69,19 +56,6 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
       client.destroy();
     },
   };
-};
-
-/** Producer: forwards messages posted in the channel as `discord.message` events. Messages from bots are skipped. */
-export const forwardDiscordMessages = ({ client, channelId }: Discord, publisher: EventPublisher): void => {
-  client.on(Events.MessageCreate, async (message) => {
-    if (message.channelId !== channelId || message.author.bot) return;
-    try {
-      await publisher.publish(toEvent(message));
-    } catch (error) {
-      // Discord does not redeliver: a failed publish loses the message.
-      log.error("discord.publish_failed", { messageId: message.id, error });
-    }
-  });
 };
 
 /**
@@ -171,19 +145,4 @@ export const createDiscordExtension = (
       }),
     ],
   });
-};
-
-const toEvent = (message: Message): WinstonEvent => {
-  return {
-    id: message.id,
-    source: "discord",
-    type: "discord.message",
-    time: message.createdAt.toISOString(),
-    data: {
-      channelId: message.channelId,
-      author: { id: message.author.id, username: message.author.username },
-      content: message.content,
-      attachments: message.attachments.map((attachment) => ({ name: attachment.name, url: attachment.url })),
-    },
-  };
 };

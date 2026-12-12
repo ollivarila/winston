@@ -1,4 +1,4 @@
-import { type DiscordConfig, loadDiscordConfig } from "./features/discord/discord.ts";
+import { type DiscordConfig, loadDiscordConfig } from "./features/discord/config.ts";
 import { type GithubConfig, loadGithubConfig } from "./features/github/config.ts";
 import { loadSandboxConfig, type SandboxConfig } from "./features/sandbox/config.ts";
 import { loadDataDir } from "./shared/data-dir.ts";

@@ -16,10 +16,17 @@ could send Winston an event, and a crashing publisher took the agent with it.
 ### Publishers run in their own process
 
 A second service, same repo and release, watches outside sources and sends
-their events to the agent. GitHub polling moves there.
+their events to the agent: GitHub and Discord.
 
-Discord stays in the agent for now: sending messages and showing the status
-use the same connection as receiving.
+### Discord: one connection per process
+
+The publisher's connection receives messages, the agent's sends them and shows
+the bot's status. The publisher's is set to invisible so it does not compete
+for the status.
+
+The publisher saves the id of the last message it handled. A new message or a
+reconnect makes it read the channel from there, so messages posted during
+downtime are answered later.
 
 ### The agent listens on a Unix socket, speaking HTTP
 
@@ -48,10 +55,14 @@ drops a `source` and `id` it already has.
 - **TCP port** — needs authentication. Can be added for webhooks later.
 - **Message broker** — durable, but one more service to run for a few events a
   minute.
+- **Polling Discord** — one connection less, but slower, and it asks even when
+  nobody writes.
 
 ## Consequences
 
 - **Two services to deploy** — every deploy restarts both.
 - **Two holders of the GitHub App key** — same user, same file.
-- **Discord messages can still be lost** — while the agent is down, nobody
-  receives them. Fixed later by catching up from the last seen message.
+- **Status with two connections** — Discord allows them but does not document
+  whose status is shown. To check on the live bot.
+- **The bot needs Read Message History** — without it Discord returns no
+  messages, and no error.
