@@ -20,6 +20,7 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true }));
 
 const at = (time: string) => new Date(`2030-01-01T${time}Z`);
+const local = (day: number, hour: number) => new Date(2030, 0, day, hour);
 const everyHalfHour = { name: "check", schedule: "*/30 * * * *", task: "Check it" };
 
 it("publishes a repeating job once per run", async () => {
@@ -63,7 +64,7 @@ it("keeps a change made while the job is being published", async () => {
   expect(jobs.list()).toMatchObject([{ task: "New", next: "2030-01-01T11:00:00.000Z" }]);
 });
 
-it.each(["nonsense", "* * * * * *", "0 0 30 2 *", "2030-13-01T10:00", "2029-12-31T10:00"])(
+it.each(["nonsense", "0 0 30 2 *", "2030-13-01T10:00", "2029-12-31T10:00"])(
   "rejects the schedule %s",
   async (schedule) => {
     const jobs = await openCronJobs(path);
@@ -71,6 +72,13 @@ it.each(["nonsense", "* * * * * *", "0 0 30 2 *", "2030-13-01T10:00", "2029-12-3
     expect(jobs.list()).toEqual([]);
   },
 );
+
+it("reads five fields as minute hour day-of-month month day-of-week", () => {
+  // 2030-01-01 is a Tuesday, so the next Monday is the 7th.
+  expect(nextRun("0 10 * * 1", local(1, 0))).toEqual(local(7, 10));
+  expect(nextRun("*/15 * * * *", new Date(2030, 0, 1, 9, 1))).toEqual(new Date(2030, 0, 1, 9, 15));
+  expect(nextRun("*/15 * * * *", new Date(2030, 0, 1, 9, 59, 59))).toEqual(new Date(2030, 0, 1, 10));
+});
 
 it("reads schedules without an offset in local time", () => {
   const after = new Date(2030, 0, 1, 9);
