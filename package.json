@@ -13,6 +13,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run --dir src --passWithNoTests",
+    "test:coverage": "vitest run --dir src --coverage --coverage.include='src/**/*.ts'",
     "sandbox:trust": "node --env-file-if-exists=.env src/bin/sandbox-trust.ts"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "typescript": "^7.0.2",
