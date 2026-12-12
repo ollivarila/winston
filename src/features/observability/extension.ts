@@ -1,7 +1,16 @@
-import { defineExtension, GenerationTask, hook, type Report, ToolTask } from "@earendil-works/pi-durable";
+import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import {
+  CompactionTask,
+  defineExtension,
+  GenerationTask,
+  hook,
+  type Report,
+  ToolTask,
+} from "@earendil-works/pi-durable";
 import { log } from "../../shared/log.ts";
+import { contextComposition } from "./context.ts";
 
-/** Logs every model response and tool result. Hooks only observe; they never change what the agent sees. */
+/** Logs every model request, response, compaction and tool result. Hooks only observe; they never change what the agent sees. */
 export const createObservabilityExtension = () => {
   // In memory: a call cut off by a restart logs no duration.
   const toolStarts = new Map<string, number>();
@@ -9,6 +18,10 @@ export const createObservabilityExtension = () => {
     name: "observability",
     hooks: [
       hook(GenerationTask, {
+        beforeRequest: ({ messages }, api) => {
+          log.info("context.request", { conversation: api.conversationId, ...contextComposition(messages) });
+          return undefined;
+        },
         afterResponse: (message, api) => {
           const { usage } = message;
           log[message.stopReason === "error" ? "error" : "info"]("model.response", {
@@ -19,9 +32,20 @@ export const createObservabilityExtension = () => {
             inputTokens: usage.input,
             outputTokens: usage.output,
             cacheReadTokens: usage.cacheRead,
+            cacheWriteTokens: usage.cacheWrite,
+            // Provider-reported size after this response, the number compaction triggers on. Failed requests report none.
+            contextTokens: calculateContextTokens(usage) || undefined,
+            contextWindow: api.models.getModel(message.provider, message.model)?.contextWindow,
             costUsd: usage.cost.total,
             error: message.errorMessage,
           });
+        },
+      }),
+      hook(CompactionTask, {
+        beforeCompact: ({ reason, messages }, api) => {
+          // What the summary is about to replace.
+          log.info("context.compact", { conversation: api.conversationId, reason, ...contextComposition(messages) });
+          return undefined;
         },
       }),
       hook(ToolTask, {

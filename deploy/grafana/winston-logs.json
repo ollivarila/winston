@@ -830,7 +830,7 @@
       "kind": "Panel",
       "spec": {
         "id": 13,
-        "title": "Event latency (received \u2192 answered)",
+        "title": "Event latency (received → answered)",
         "description": "",
         "links": [],
         "data": {
@@ -1108,6 +1108,307 @@
           }
         }
       }
+    },
+    "panel-18": {
+      "kind": "Panel",
+      "spec": {
+        "id": 18,
+        "title": "Context size",
+        "description": "Provider-reported, largest per interval",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json contextTokens | unwrap contextTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "tokens"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "line",
+                  "fillOpacity": 10,
+                  "spanNulls": true
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-19": {
+      "kind": "Panel",
+      "spec": {
+        "id": 19,
+        "title": "Context window used",
+        "description": "",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json contextTokens | unwrap contextTokens | __error__=\"\" [$__interval])) / max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"model.response\"` | json contextWindow | unwrap contextWindow | __error__=\"\" [$__interval]))",
+                      "legendFormat": "used"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "percentunit",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "line",
+                  "fillOpacity": 10,
+                  "spanNulls": true
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-20": {
+      "kind": "Panel",
+      "spec": {
+        "id": 20,
+        "title": "Context composition (estimated)",
+        "description": "Largest per interval; estimated from text length, so it does not add up to the reported size",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.request\"` | json systemTokens | unwrap systemTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "system prompt"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "B",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.request\"` | json toolDefinitionTokens | unwrap toolDefinitionTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "tool definitions"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "C",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.request\"` | json userTokens | unwrap userTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "user"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "D",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.request\"` | json assistantTokens | unwrap assistantTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "assistant"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "E",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max(max_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.request\"` | json toolResultTokens | unwrap toolResultTokens | __error__=\"\" [$__interval]))",
+                      "legendFormat": "tool results"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "short",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "line",
+                  "fillOpacity": 40,
+                  "spanNulls": true,
+                  "stacking": {
+                    "mode": "normal",
+                    "group": "A"
+                  }
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-21": {
+      "kind": "Panel",
+      "spec": {
+        "id": 21,
+        "title": "Compactions by reason",
+        "description": "",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (reason) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"context.compact\"` | json reason [$__interval]))",
+                      "legendFormat": "{{reason}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
     }
   },
   "layout": {
@@ -1301,6 +1602,58 @@
           "spec": {
             "x": 0,
             "y": 28,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-18"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 12,
+            "y": 28,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-19"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 36,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-20"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 12,
+            "y": 36,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-21"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 44,
             "width": 24,
             "height": 10,
             "element": {
@@ -1313,7 +1666,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 38,
+            "y": 54,
             "width": 24,
             "height": 10,
             "element": {
@@ -1326,7 +1679,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 48,
+            "y": 64,
             "width": 24,
             "height": 10,
             "element": {
