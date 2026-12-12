@@ -9,7 +9,6 @@ import { connectDiscord, createDiscordExtension, createPresenceExtension } from 
 import { createSpeech } from "../features/discord/speech.ts";
 import { connectVoiceRoom } from "../features/discord/voice-room.ts";
 import { createVoiceExtension, startVoiceReceiver } from "../features/discord/voice.ts";
-import { measureVoiceTurns } from "../features/discord/voice-timing.ts";
 import { eventSocketPath, openEventBus } from "../features/events/bus.ts";
 import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
@@ -71,13 +70,6 @@ await using winston = await startWinston(
 // All events, also those of cron jobs, come in through the bus's socket; see the *-publisher.ts entry points.
 await using bus = await openEventBus(eventSocketPath(config.dataDir));
 await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
-using _voiceTiming = voiceRoom
-  ? measureVoiceTurns(voiceRoom, speech, {
-      conversation: { id: winston.root.id, observeConversation: winston.harness.observeConversation },
-      context,
-      publisher: createEventPublisher(eventSocketPath(config.dataDir)),
-    })
-  : undefined;
 if (voiceRoom) startVoiceReceiver(voiceRoom, speech, createEventPublisher(eventSocketPath(config.dataDir)));
 await using _cron = startCronScheduler(cronJobs, createEventPublisher(eventSocketPath(config.dataDir)));
 log.info("winston.up", { model: config.model });
