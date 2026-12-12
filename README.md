@@ -51,7 +51,7 @@ flowchart LR
 2. The router stores the event in the root conversation, and only then is it acknowledged. The work survives restarts from there.
 3. The harness calls the model and runs the tools it asks for. Winston answers through tools as well: a Discord message, a PR comment, a push.
 
-The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md).
+The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md), [memory](docs/adr/0005-memory.md).
 
 ## Glossary
 
@@ -65,6 +65,7 @@ The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), 
 | Event bus         | Takes events in over a Unix socket and passes them to the router. Stores nothing itself                  |
 | Event router      | Puts each event into the conversation once; a resent one (same `source` and `id`) is dropped             |
 | Cron job          | A task Winston scheduled for himself, repeating or once. Arrives as a `cron.due` event                   |
+| Memory            | A fact Winston saved for good. All of them are in his prompt, also after compaction                      |
 | Webhook handler   | The part of the webhook publisher for one sender: checks the request is genuine and turns it into events |
 | Trusted login     | The GitHub user whose PR comments and reviews reach Winston. Those of others are ignored                 |
 | Sandbox           | The separate user that tools run as, over SSH. It cannot read the harness's secrets                      |
@@ -122,6 +123,10 @@ curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
 ## Cron jobs
 
 Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me at 17". He keeps the jobs in `$WINSTON_DATA_DIR/cron.json`; stop the agent before editing it by hand. Runs missed while the agent was down give one late event. See [ADR 0004](docs/adr/0004-cron.md).
+
+## Memory
+
+Ask Winston to remember something, or to forget it; he also saves lasting facts on his own. He keeps them in `$WINSTON_DATA_DIR/memory.json`; stop the agent before editing it by hand. See [ADR 0005](docs/adr/0005-memory.md).
 
 ## Webhooks
 

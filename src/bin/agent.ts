@@ -12,6 +12,8 @@ import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
 import { connectMcp, defaultMcpServers, loadMcpConfig } from "../features/mcp/mcp.ts";
+import { createMemoryExtension } from "../features/memory/extension.ts";
+import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
 import { log } from "../shared/log.ts";
@@ -27,6 +29,7 @@ await using _mcp = await connectMcp(loadMcpConfig(defaultMcpServers()), (extensi
 await using discord = await connectDiscord(config.discord);
 const github = new Github(config.github);
 const cronJobs = await openCronJobs(cronJobsPath(config.dataDir));
+const memories = await openMemories(memoriesPath(config.dataDir));
 await using winston = await startWinston(
   {
     dataDir: config.dataDir,
@@ -39,6 +42,7 @@ await using winston = await startWinston(
       createDiscordExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
       createCronExtension(cronJobs),
+      createMemoryExtension(memories),
     ],
     onReport: logReport,
   },
