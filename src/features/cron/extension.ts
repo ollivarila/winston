@@ -2,13 +2,6 @@ import { defineExtension, defineTool, type Extension, section } from "@earendil-
 import { obj, str } from "@earendil-works/pi-schema";
 import type { CronJob, CronJobs } from "./jobs.ts";
 
-const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-const describe = ({ name, schedule, task, next }: CronJob): string =>
-  `${name} [${schedule}] next ${new Date(next).toLocaleString("sv-SE", { timeZoneName: "short" })}: ${task}`;
-
-const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
-
 /** Lets the agent schedule work for itself. */
 export const createCronExtension = (jobs: CronJobs): Extension =>
   defineExtension({
@@ -54,3 +47,10 @@ export const createCronExtension = (jobs: CronJobs): Extension =>
       ),
     ],
   });
+
+const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
+
+const describe = ({ name, schedule, task, next }: CronJob): string =>
+  `${name} [${schedule}] next ${new Date(next).toLocaleString("sv-SE", { timeZoneName: "short" })}: ${task}`;

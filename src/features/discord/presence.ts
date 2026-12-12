@@ -2,11 +2,6 @@ import type { Client, PresenceData } from "discord.js";
 import { ActivityType, PresenceUpdateStatus } from "discord.js";
 import { log } from "../../shared/log.ts";
 
-/** What the status is set through; the Discord client, or a fake in tests. */
-export type PresenceSink = {
-  setActivity(data: PresenceData): Promise<unknown> | unknown;
-};
-
 /**
  * Discord accepts five presence updates per 20 seconds per session (gateway events, "Rate Limits"). Updates past that
  * are dropped, so the publisher spaces them: the latest wanted state waits for the next free slot.
@@ -14,16 +9,21 @@ export type PresenceSink = {
 export const UPDATES_PER_WINDOW = 5;
 export const WINDOW_MS = 20_000;
 
+/** Argument keys worth showing, in preference order. */
+const DETAIL_KEYS = ["command", "path", "pattern", "query", "url", "file_path", "description"] as const;
+const MAX_DETAIL = 48;
+
+/** What the status is set through; the Discord client, or a fake in tests. */
+export type PresenceSink = {
+  setActivity(data: PresenceData): Promise<unknown> | unknown;
+};
+
 export type PresencePublisher = {
   /** Replace the status to show; a state equal to the last sent one is not sent again. */
   show(data: PresenceData): void;
   /** Stop sending; the wanted state is dropped. */
   dispose(): void;
 };
-
-/** Argument keys worth showing, in preference order. */
-const DETAIL_KEYS = ["command", "path", "pattern", "query", "url", "file_path", "description"] as const;
-const MAX_DETAIL = 48;
 
 /** "bash" for a call, or "bash pnpm test" when detail is wanted and the arguments have something to show. */
 export const describeCall = (name: string, args: unknown, showDetail: boolean): string => {
@@ -47,10 +47,6 @@ export const presenceFor = (state: "online" | "idle", text?: string): PresenceDa
 export const clientSink = (client: Client): PresenceSink => ({
   setActivity: (data) => client.user?.setPresence(data),
 });
-
-/** How two presence states compare: the status and the activity lines, not object identity. */
-const same = (a: PresenceData, b: PresenceData): boolean =>
-  a.status === b.status && JSON.stringify(a.activities ?? []) === JSON.stringify(b.activities ?? []);
 
 /**
  * Coalescing, rate-limited presence updates: at most `UPDATES_PER_WINDOW` sends in any `WINDOW_MS`, never two sends of
@@ -127,3 +123,7 @@ export const createPresencePublisher = (
     },
   };
 };
+
+/** How two presence states compare: the status and the activity lines, not object identity. */
+const same = (a: PresenceData, b: PresenceData): boolean =>
+  a.status === b.status && JSON.stringify(a.activities ?? []) === JSON.stringify(b.activities ?? []);

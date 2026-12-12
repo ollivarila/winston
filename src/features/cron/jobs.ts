@@ -2,6 +2,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Cron } from "croner";
 
+const ONCE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** Read once: the process's time zone, so schedules are interpreted in it rather than in croner's default. */
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export type CronJob = {
   /** Identifies the job; setting another one with the same name replaces it. */
   readonly name: string;
@@ -21,22 +26,6 @@ export type CronJobs = {
   remove(name: string): Promise<boolean>;
   /** Moves a job that ran to its next run after `now`, or removes it if there is none. */
   advance(job: CronJob, now: Date): Promise<void>;
-};
-
-const ONCE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
-
-/** Read once: the process's time zone, so schedules are interpreted in it rather than in croner's default. */
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-/**
- * Minute hour day-of-month month day-of-week, as croner reads it without a mode: its fifth field is the second
- * one. "5-part" would shift every field one place to the right instead, making the fifth field the day of the
- * month and losing the day of the week.
- */
-const pattern = (schedule: string) => {
-  const fields = schedule.trim().split(/\s+/);
-  // Croner counts from the second field: six non-star fields are a six-part pattern, which they are not.
-  return fields.length === 6 && fields.every((field) => field !== "*") ? `${schedule} *` : schedule;
 };
 
 /** The first run after `after`, in the process's time zone; undefined if there is none. Throws on an invalid schedule. */
@@ -99,4 +88,15 @@ export const openCronJobs = async (path: string): Promise<CronJobs> => {
         }),
       ),
   };
+};
+
+/**
+ * Minute hour day-of-month month day-of-week, as croner reads it without a mode: its fifth field is the second
+ * one. "5-part" would shift every field one place to the right instead, making the fifth field the day of the
+ * month and losing the day of the week.
+ */
+const pattern = (schedule: string) => {
+  const fields = schedule.trim().split(/\s+/);
+  // Croner counts from the second field: six non-star fields are a six-part pattern, which they are not.
+  return fields.length === 6 && fields.every((field) => field !== "*") ? `${schedule} *` : schedule;
 };

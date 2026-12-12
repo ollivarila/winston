@@ -1,24 +1,13 @@
 import type { WinstonEvent } from "../../shared/events.ts";
 
-type User = { readonly login: string };
-type Pull = {
-  readonly number: number;
-  readonly title: string;
-  readonly user: User;
-  readonly head: { readonly ref: string; readonly sha?: string };
-  readonly merged?: boolean;
-  readonly draft?: boolean;
-  readonly base?: { readonly ref?: string; readonly repo?: { readonly full_name?: string } };
-  /** Whether it merges into its base; `null` while GitHub has not worked it out, which a fresh push often is not. */
-  readonly mergeable?: boolean | null;
-  /** `clean`, `dirty` (conflicts), `blocked`, `behind`, `unstable`, `unknown`. */
-  readonly mergeable_state?: string;
-  readonly updated_at?: string;
-  readonly merged_at?: string | null;
-  readonly merge_commit_sha?: string | null;
-  readonly closed_at?: string | null;
+/** Event names for the `pull_request` actions that report the PR's own life, in the event type's suffix. */
+const LIFECYCLE_NAMES: Readonly<Record<string, string>> = {
+  opened: "opened",
+  reopened: "opened",
+  ready_for_review: "ready",
+  converted_to_draft: "draft",
+  synchronize: "synchronize",
 };
-type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
 
 /** The parts of GitHub's webhook payloads we read; which ones are there depends on the event. */
 export type GithubPayload = {
@@ -229,41 +218,6 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
 };
 
 /**
- * An event when the PR's head conflicts with its base, so a rebase is done before a merge is attempted. GitHub reports
- * `mergeable: null` until it has computed the result, which a fresh push commonly is; then nothing is reported, and a
- * failed merge says so later.
- */
-const conflictEvent = (
-  pull: Pull,
-  pr: { number: number; title?: string; branch?: string },
-  time: string,
-  event: (
-    id: string,
-    name: string,
-    time: string,
-    pr: { number: number; title?: string; branch?: string },
-    data: Record<string, unknown>,
-  ) => WinstonEvent,
-): WinstonEvent[] => {
-  if (pull.mergeable !== false) return [];
-  const id = `conflict:${pull.number}:${pull.head.sha ?? ""}`;
-  return [event(id, "conflict", time, pr, { state: pull.mergeable_state ?? "dirty", base: pull.base?.ref ?? null })];
-};
-
-/** Event names for the `pull_request` actions that report the PR's own life, in the event type's suffix. */
-const LIFECYCLE_NAMES: Readonly<Record<string, string>> = {
-  opened: "opened",
-  reopened: "opened",
-  ready_for_review: "ready",
-  converted_to_draft: "draft",
-  synchronize: "synchronize",
-};
-
-/** The branch a ref points at, `main` for `refs/heads/main`; undefined for tags. */
-const branchOf = (ref: string): string | undefined =>
-  ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined;
-
-/**
  * Events for a push: `github.push` for a branch, with the new head and the commits the push brought. Truncated pushes
  * report `commits` as given, which GitHub caps.
  */
@@ -297,3 +251,51 @@ export const pushEvent = (
     },
   ];
 };
+
+type User = { readonly login: string };
+
+type Pull = {
+  readonly number: number;
+  readonly title: string;
+  readonly user: User;
+  readonly head: { readonly ref: string; readonly sha?: string };
+  readonly merged?: boolean;
+  readonly draft?: boolean;
+  readonly base?: { readonly ref?: string; readonly repo?: { readonly full_name?: string } };
+  /** Whether it merges into its base; `null` while GitHub has not worked it out, which a fresh push often is not. */
+  readonly mergeable?: boolean | null;
+  /** `clean`, `dirty` (conflicts), `blocked`, `behind`, `unstable`, `unknown`. */
+  readonly mergeable_state?: string;
+  readonly updated_at?: string;
+  readonly merged_at?: string | null;
+  readonly merge_commit_sha?: string | null;
+  readonly closed_at?: string | null;
+};
+
+type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
+
+/**
+ * An event when the PR's head conflicts with its base, so a rebase is done before a merge is attempted. GitHub reports
+ * `mergeable: null` until it has computed the result, which a fresh push commonly is; then nothing is reported, and a
+ * failed merge says so later.
+ */
+const conflictEvent = (
+  pull: Pull,
+  pr: { number: number; title?: string; branch?: string },
+  time: string,
+  event: (
+    id: string,
+    name: string,
+    time: string,
+    pr: { number: number; title?: string; branch?: string },
+    data: Record<string, unknown>,
+  ) => WinstonEvent,
+): WinstonEvent[] => {
+  if (pull.mergeable !== false) return [];
+  const id = `conflict:${pull.number}:${pull.head.sha ?? ""}`;
+  return [event(id, "conflict", time, pr, { state: pull.mergeable_state ?? "dirty", base: pull.base?.ref ?? null })];
+};
+
+/** The branch a ref points at, `main` for `refs/heads/main`; undefined for tags. */
+const branchOf = (ref: string): string | undefined =>
+  ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : undefined;

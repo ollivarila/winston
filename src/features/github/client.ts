@@ -2,7 +2,7 @@ import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { GithubConfig } from "./config.ts";
 
-type GithubAuth = Pick<GithubConfig, "appId" | "privateKeyFile" | "installationId">;
+const API = "https://api.github.com";
 
 export type Token = {
   readonly token: string;
@@ -31,10 +31,6 @@ export class TokenCache {
     return this.current.token;
   }
 }
-
-const API = "https://api.github.com";
-
-const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /** Who the App is, and tokens for its installation, which cover every repo the installation has. */
 export class Github {
@@ -103,3 +99,7 @@ export class Github {
     return response.json();
   }
 }
+
+type GithubAuth = Pick<GithubConfig, "appId" | "privateKeyFile" | "installationId">;
+
+const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");

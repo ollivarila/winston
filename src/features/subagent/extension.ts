@@ -16,11 +16,6 @@ import {
 import { int, obj, str } from "@earendil-works/pi-schema";
 import { log } from "../../shared/log.ts";
 
-type SubagentInput = { name: string; task: string };
-type SubagentState = { phase: "start" } | { phase: "stop"; child: ConversationId };
-type MessageInput = { name: string; child: ConversationId; message: string };
-type MessageState = { phase: "submit" } | { phase: "report" };
-
 const SUBAGENT = "winston.subagent";
 const MESSAGE = "winston.subagent-message";
 const SETTLED = SubmissionSettled.key("settled");
@@ -43,47 +38,6 @@ A subagent sees nothing of this conversation and cannot write to Discord or sche
 Use subagent_send to answer its question, to correct it while it works, or for follow-up work it has the context for, e.g. review comments on its PR. Do not reply just to acknowledge.`;
 
 const SUBAGENT_ID = "Id from subagent_start, subagent_list or a subagent event";
-
-const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
-
-/** What a subagent said at the end of its turn, and whether the model's output limit cut it short. */
-const replyOf = (entry: EntryRecord | undefined) => {
-  const answers = (entry?.model ?? []).filter((message) => message.role === "assistant");
-  return {
-    reply: answers
-      .map(({ content }) => contentText(content))
-      .join("\n")
-      .trim(),
-    ...(answers.some(({ stopReason }) => stopReason === "length") && { cutOff: true }),
-  };
-};
-
-/** JSON without `<`, so text a subagent quotes cannot end the event or pass for another one. */
-const eventBody = (data: object): string => JSON.stringify(data, null, 2).replaceAll("<", "\\u003c");
-
-/** All tasks of one kind that have not ended, newest first. Only the root conversation has any. */
-const liveTasks = async (tx: Tx, kind: string) => {
-  const tasks: Awaited<ReturnType<Tx["scanTasks"]>>["items"][number][] = [];
-  // By status, so the scan skips the ended ones, which only grow in number.
-  for (const status of ["pending", "running", "sleeping"] as const) {
-    let cursor: Cursor | undefined;
-    do {
-      const page = await tx.scanTasks({ kind, status }, 100, cursor);
-      tasks.push(...page.items);
-      cursor = page.next;
-    } while (cursor !== undefined);
-  }
-  return tasks.toSorted((a, b) => b.id - a.id);
-};
-
-/** A subagent that is up and not stopped. */
-const findSubagent = async (tx: Tx, id: number) => {
-  const task = await tx.task(id as TaskId);
-  if (task?.kind !== SUBAGENT || task.state.status !== "sleeping") return undefined;
-  const { name } = task.input as SubagentInput;
-  const { child } = task.state.checkpoint as Extract<SubagentState, { phase: "stop" }>;
-  return { id: task.id, name, child };
-};
 
 /**
  * One message to a subagent, from its delivery until what the subagent said to it is passed on to the root. A message
@@ -264,3 +218,52 @@ export const SubagentExtension = defineExtension({
   ],
   sections: [section("subagents", () => ROOT_PROMPT)],
 });
+
+type MessageInput = { name: string; child: ConversationId; message: string };
+
+type MessageState = { phase: "submit" } | { phase: "report" };
+
+/** What a subagent said at the end of its turn, and whether the model's output limit cut it short. */
+const replyOf = (entry: EntryRecord | undefined) => {
+  const answers = (entry?.model ?? []).filter((message) => message.role === "assistant");
+  return {
+    reply: answers
+      .map(({ content }) => contentText(content))
+      .join("\n")
+      .trim(),
+    ...(answers.some(({ stopReason }) => stopReason === "length") && { cutOff: true }),
+  };
+};
+
+/** JSON without `<`, so text a subagent quotes cannot end the event or pass for another one. */
+const eventBody = (data: object): string => JSON.stringify(data, null, 2).replaceAll("<", "\\u003c");
+
+type SubagentInput = { name: string; task: string };
+
+type SubagentState = { phase: "start" } | { phase: "stop"; child: ConversationId };
+
+const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
+
+/** A subagent that is up and not stopped. */
+const findSubagent = async (tx: Tx, id: number) => {
+  const task = await tx.task(id as TaskId);
+  if (task?.kind !== SUBAGENT || task.state.status !== "sleeping") return undefined;
+  const { name } = task.input as SubagentInput;
+  const { child } = task.state.checkpoint as Extract<SubagentState, { phase: "stop" }>;
+  return { id: task.id, name, child };
+};
+
+/** All tasks of one kind that have not ended, newest first. Only the root conversation has any. */
+const liveTasks = async (tx: Tx, kind: string) => {
+  const tasks: Awaited<ReturnType<Tx["scanTasks"]>>["items"][number][] = [];
+  // By status, so the scan skips the ended ones, which only grow in number.
+  for (const status of ["pending", "running", "sleeping"] as const) {
+    let cursor: Cursor | undefined;
+    do {
+      const page = await tx.scanTasks({ kind, status }, 100, cursor);
+      tasks.push(...page.items);
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+  return tasks.toSorted((a, b) => b.id - a.id);
+};

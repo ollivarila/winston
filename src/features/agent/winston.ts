@@ -25,18 +25,8 @@ const STYLE = `Extreme terse in EVERY interaction: Discord, PR descriptions, PR 
 Fragments ok, drop articles and pleasantries, no "I", never restate the question, no summary of what they just read,
 no closing offer, no chat. Grammar sacrifice fine. Numbers, paths, commands exact. Caveats yes, hedges no.`;
 
-/** What the root conversation and its subagents have in common. */
-const Common = defineExtension({
-  name: "common",
-  sections: [section("style", () => STYLE), section("cwd", (input) => input.env?.cwd)],
-});
-
 /** Compact here, well before a large window is full: every call resends the whole context. */
 const COMPACT_AT_TOKENS = 300_000;
-
-/** The harness only takes a reserve counted back from the window. Small windows keep the default reserve. */
-export const compactionReserve = (contextWindow: number): number =>
-  Math.max(contextWindow - COMPACT_AT_TOKENS, DEFAULT_COMPACTION_POLICY.reserveTokens);
 
 export type Winston = AsyncDisposable & {
   /** The root conversation events are fed into. */
@@ -59,6 +49,10 @@ export type WinstonOptions = {
   readonly rootExtensions: readonly Extension[];
   readonly onReport: HarnessOptions["onReport"];
 };
+
+/** The harness only takes a reserve counted back from the window. Small windows keep the default reserve. */
+export const compactionReserve = (contextWindow: number): number =>
+  Math.max(contextWindow - COMPACT_AT_TOKENS, DEFAULT_COMPACTION_POLICY.reserveTokens);
 
 /** Opens storage, the harness and the root conversation, and resumes pending work. */
 export const startWinston = async (
@@ -117,3 +111,9 @@ export const startWinston = async (
     [Symbol.asyncDispose]: () => harness.close(context),
   };
 };
+
+/** What the root conversation and its subagents have in common. */
+const Common = defineExtension({
+  name: "common",
+  sections: [section("style", () => STYLE), section("cwd", (input) => input.env?.cwd)],
+});

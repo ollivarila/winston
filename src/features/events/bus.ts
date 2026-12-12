@@ -6,19 +6,7 @@ import { compile, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import type { WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 
-export type EventHandler = (event: WinstonEvent) => Promise<void>;
-
-/**
- * Delivers every event to every subscriber. A handler acknowledges an event by resolving. When a publisher retries, all
- * subscribers get the event again, including those that acknowledged it, so handlers must be idempotent.
- */
-export type EventBus = {
-  subscribe(handler: EventHandler): () => void;
-};
-
 const MAX_BODY_BYTES = 1024 * 1024;
-
-export const eventSocketPath = (dataDir: string): string => join(dataDir, "events.sock");
 
 const eventSchema = compile(
   obj({
@@ -29,6 +17,18 @@ const eventSchema = compile(
     data: opt(unsafe<JsonValue>()),
   }),
 );
+
+export type EventHandler = (event: WinstonEvent) => Promise<void>;
+
+/**
+ * Delivers every event to every subscriber. A handler acknowledges an event by resolving. When a publisher retries, all
+ * subscribers get the event again, including those that acknowledged it, so handlers must be idempotent.
+ */
+export type EventBus = {
+  subscribe(handler: EventHandler): () => void;
+};
+
+export const eventSocketPath = (dataDir: string): string => join(dataDir, "events.sock");
 
 /**
  * Opens the bus. Its socket is the only way to put events on it: `POST /events` with one event as JSON, over HTTP on a

@@ -14,8 +14,6 @@ export type WebSearchProvider = {
   read(url: string, offset: number, signal: AbortSignal | undefined): Promise<string>;
 };
 
-const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
-
 /** Lets the agent use the web. The tools are our own, so the provider can change without the agent noticing. */
 export const createWebSearchExtension = (provider: WebSearchProvider): Extension =>
   defineExtension({
@@ -55,3 +53,5 @@ export const createWebSearchExtension = (provider: WebSearchProvider): Extension
       ),
     ],
   });
+
+const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });

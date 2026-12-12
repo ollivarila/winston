@@ -5,6 +5,8 @@ import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { DiscordConfig } from "./config.ts";
 
+const PAGE = 100;
+
 /** The parts of a Discord message the receiver reads. */
 export type ChannelMessage = Pick<APIMessage, "id" | "channel_id" | "timestamp" | "content"> & {
   readonly author: Pick<APIMessage["author"], "id" | "username" | "bot">;
@@ -54,8 +56,6 @@ export const connectDiscordFeed = async ({
 /** Where the receiver keeps its position; per channel, so switching channels starts afresh. */
 export const discordCursorPath = (dataDir: string, channelId: string): string =>
   join(dataDir, "discord", `${channelId}.cursor`);
-
-const PAGE = 100;
 
 /**
  * Producer: publishes messages posted in the channel as `discord.message` events, oldest first. Messages from bots are

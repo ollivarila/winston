@@ -3,29 +3,6 @@ import { type BashPrepare, createBashTool } from "@earendil-works/pi-durable/too
 import { log } from "../../shared/log.ts";
 import type { TokenCache } from "./client.ts";
 
-/**
- * Bash `prepare` hook: gives every bash command a fresh installation token, as `GH_TOKEN` for `gh` and through a git
- * credential helper for HTTPS pushes. Nothing is written in the sandbox. If minting fails the command runs
- * unauthenticated.
- */
-const githubBashPrepare =
-  (tokens: Pick<TokenCache, "get">): BashPrepare =>
-  async (execution) => {
-    try {
-      Object.assign(execution.env, githubEnv(await tokens.get()));
-    } catch (error) {
-      log.error("github.token_failed", { error });
-    }
-  };
-
-/** Env for one command: the token plus a git config entry (via GIT_CONFIG_*) that serves it as HTTPS credentials. */
-const githubEnv = (token: string): Record<string, string> => ({
-  GH_TOKEN: token,
-  GIT_CONFIG_COUNT: "1",
-  GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
-  GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f',
-});
-
 const PROMPT = `You have a GitHub identity: a GitHub App. git (over HTTPS) and gh are already authenticated as it for every repo the App is installed on; list them with \`gh api /installation/repositories --jq '.repositories[].full_name'\`.
 
 To change a repo, work through a pull request:
@@ -59,3 +36,26 @@ export const createGithubExtension = (tokens: Pick<TokenCache, "get">, sourceRep
       ),
     ],
   });
+
+/**
+ * Bash `prepare` hook: gives every bash command a fresh installation token, as `GH_TOKEN` for `gh` and through a git
+ * credential helper for HTTPS pushes. Nothing is written in the sandbox. If minting fails the command runs
+ * unauthenticated.
+ */
+const githubBashPrepare =
+  (tokens: Pick<TokenCache, "get">): BashPrepare =>
+  async (execution) => {
+    try {
+      Object.assign(execution.env, githubEnv(await tokens.get()));
+    } catch (error) {
+      log.error("github.token_failed", { error });
+    }
+  };
+
+/** Env for one command: the token plus a git config entry (via GIT_CONFIG_*) that serves it as HTTPS credentials. */
+const githubEnv = (token: string): Record<string, string> => ({
+  GH_TOKEN: token,
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "credential.https://github.com.helper",
+  GIT_CONFIG_VALUE_0: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f',
+});

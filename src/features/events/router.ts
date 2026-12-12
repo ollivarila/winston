@@ -5,14 +5,14 @@ import type { WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { EventBus } from "./bus.ts";
 
+export const EVENT_ENTRY_KIND = "winston.event";
+
 export type EventRouter = {
   /** Resolves once every reaction started so far has settled and been logged. */
   settled(): Promise<void>;
   /** Unsubscribes and stops waiting on running reactions. */
   [Symbol.asyncDispose](): Promise<void>;
 };
-
-export const EVENT_ENTRY_KIND = "winston.event";
 
 export type EventRouterOptions = {
   readonly bus: EventBus;

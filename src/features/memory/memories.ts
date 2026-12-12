@@ -1,6 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+/** All memories are part of every request, so their total length is limited: about 2000 tokens. */
+export const MAX_TOTAL_CHARS = 8_000;
+
 export type Memory = {
   /** Identifies the memory; setting another one with the same name replaces it. */
   readonly name: string;
@@ -14,9 +17,6 @@ export type Memories = {
   /** False if there is no such memory. */
   remove(name: string): Promise<boolean>;
 };
-
-/** All memories are part of every request, so their total length is limited: about 2000 tokens. */
-export const MAX_TOTAL_CHARS = 8_000;
 
 export const memoriesPath = (dataDir: string): string => join(dataDir, "memory.json");
 

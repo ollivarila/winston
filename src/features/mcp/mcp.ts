@@ -18,17 +18,17 @@ import {
 import { unsafe } from "@earendil-works/pi-schema";
 import { log } from "../../shared/log.ts";
 
+/** Limit for each request that brings a server up, and for how long startup waits for the servers. */
+const CONNECT_TIMEOUT_MS = 10_000;
+const FIRST_RETRY_MS = 5_000;
+const MAX_RETRY_MS = 5 * 60_000;
+
 /** One `mcpServers` entry: the same shape Claude and Cursor use, validated by pi-mcp. Only http servers are supported. */
 export type McpServerEntry = Record<string, unknown>;
 
 export type McpConfig = {
   readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
 };
-
-/** Limit for each request that brings a server up, and for how long startup waits for the servers. */
-const CONNECT_TIMEOUT_MS = 10_000;
-const FIRST_RETRY_MS = 5_000;
-const MAX_RETRY_MS = 5 * 60_000;
 
 /**
  * The servers Winston uses, hardcoded. Their names become tool name and namespace prefixes
@@ -59,6 +59,70 @@ export const loadMcpConfig = (
   return { servers: valid };
 };
 
+/**
+ * Connects the configured MCP servers and installs one extension per server once it answers. Resolves when every server
+ * answered or failed once, so their tools are normally there for the first prompt, but waits no longer than the connect
+ * timeout. A server that is down is retried in the background until disposal.
+ */
+export const connectMcp = async (
+  { servers }: McpConfig,
+  install: (extension: Extension) => void,
+  { firstRetryMs = FIRST_RETRY_MS }: { readonly firstRetryMs?: number } = {},
+): Promise<AsyncDisposable> => {
+  const stopped = new AbortController();
+  const names = new Set<string>();
+
+  const start = (server: string, config: McpHttpServerConfig) => {
+    const connection = createConnection(config);
+
+    const attempt = async (): Promise<boolean> => {
+      try {
+        const tools = await connection.listTools();
+        if (stopped.signal.aborted) return false;
+        install(
+          defineExtension({
+            name: `mcp-${server}`,
+            tools: toolsOf(server, connection, tools, names),
+            namespace: { name: mcpNamespace(server), description: `MCP tools of the ${server} server` },
+          }),
+        );
+        log.info("mcp.connected", { server, tools: tools.length });
+        return true;
+      } catch (error) {
+        if (!stopped.signal.aborted) log.warn("mcp.connect_failed", { server, error });
+        await connection.close();
+        return false;
+      }
+    };
+
+    const retry = async (): Promise<void> => {
+      for (let delay = firstRetryMs; !stopped.signal.aborted; delay = Math.min(delay * 2, MAX_RETRY_MS)) {
+        await sleep(delay, undefined, { signal: stopped.signal }).catch(() => undefined);
+        if (stopped.signal.aborted || (await attempt())) return;
+      }
+    };
+
+    const firstAttempt = attempt();
+    void firstAttempt.then((connected) => (connected ? undefined : retry()));
+    return { connection, firstAttempt };
+  };
+
+  const started = Object.entries(servers).map(([name, config]) => start(name, config));
+  const waited = new AbortController();
+  await Promise.race([
+    Promise.all(started.map(({ firstAttempt }) => firstAttempt)),
+    sleep(CONNECT_TIMEOUT_MS, undefined, { signal: waited.signal }).catch(() => undefined),
+  ]);
+  waited.abort();
+
+  return {
+    [Symbol.asyncDispose]: async () => {
+      stopped.abort();
+      await Promise.all(started.map(({ connection }) => connection.close()));
+    },
+  };
+};
+
 /** Replaces `${VAR}` in strings the entry holds, so secrets stay in the env rather than in the code. */
 const withEnv = (value: unknown, env: NodeJS.ProcessEnv): unknown => {
   if (typeof value === "string") return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name: string) => env[name] ?? "");
@@ -67,19 +131,6 @@ const withEnv = (value: unknown, env: NodeJS.ProcessEnv): unknown => {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withEnv(item, env)]));
   }
   return value;
-};
-
-type Session = { readonly client: McpClient; readonly ready: Promise<unknown> };
-
-/** A connection to one server that is opened on first use, and again on the next use after it was lost. */
-type Connection = {
-  readonly listTools: () => Promise<Tool[]>;
-  readonly callTool: (
-    name: string,
-    args: Record<string, unknown>,
-    signal: AbortSignal | undefined,
-  ) => Promise<CallToolResult>;
-  readonly close: () => Promise<void>;
 };
 
 const createConnection = ({ url, headers }: McpHttpServerConfig): Connection => {
@@ -162,66 +213,15 @@ const toolsOf = (
     });
   });
 
-/**
- * Connects the configured MCP servers and installs one extension per server once it answers. Resolves when every server
- * answered or failed once, so their tools are normally there for the first prompt, but waits no longer than the connect
- * timeout. A server that is down is retried in the background until disposal.
- */
-export const connectMcp = async (
-  { servers }: McpConfig,
-  install: (extension: Extension) => void,
-  { firstRetryMs = FIRST_RETRY_MS }: { readonly firstRetryMs?: number } = {},
-): Promise<AsyncDisposable> => {
-  const stopped = new AbortController();
-  const names = new Set<string>();
-
-  const start = (server: string, config: McpHttpServerConfig) => {
-    const connection = createConnection(config);
-
-    const attempt = async (): Promise<boolean> => {
-      try {
-        const tools = await connection.listTools();
-        if (stopped.signal.aborted) return false;
-        install(
-          defineExtension({
-            name: `mcp-${server}`,
-            tools: toolsOf(server, connection, tools, names),
-            namespace: { name: mcpNamespace(server), description: `MCP tools of the ${server} server` },
-          }),
-        );
-        log.info("mcp.connected", { server, tools: tools.length });
-        return true;
-      } catch (error) {
-        if (!stopped.signal.aborted) log.warn("mcp.connect_failed", { server, error });
-        await connection.close();
-        return false;
-      }
-    };
-
-    const retry = async (): Promise<void> => {
-      for (let delay = firstRetryMs; !stopped.signal.aborted; delay = Math.min(delay * 2, MAX_RETRY_MS)) {
-        await sleep(delay, undefined, { signal: stopped.signal }).catch(() => undefined);
-        if (stopped.signal.aborted || (await attempt())) return;
-      }
-    };
-
-    const firstAttempt = attempt();
-    void firstAttempt.then((connected) => (connected ? undefined : retry()));
-    return { connection, firstAttempt };
-  };
-
-  const started = Object.entries(servers).map(([name, config]) => start(name, config));
-  const waited = new AbortController();
-  await Promise.race([
-    Promise.all(started.map(({ firstAttempt }) => firstAttempt)),
-    sleep(CONNECT_TIMEOUT_MS, undefined, { signal: waited.signal }).catch(() => undefined),
-  ]);
-  waited.abort();
-
-  return {
-    [Symbol.asyncDispose]: async () => {
-      stopped.abort();
-      await Promise.all(started.map(({ connection }) => connection.close()));
-    },
-  };
+/** A connection to one server that is opened on first use, and again on the next use after it was lost. */
+type Connection = {
+  readonly listTools: () => Promise<Tool[]>;
+  readonly callTool: (
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+  ) => Promise<CallToolResult>;
+  readonly close: () => Promise<void>;
 };
+
+type Session = { readonly client: McpClient; readonly ready: Promise<unknown> };

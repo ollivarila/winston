@@ -9,6 +9,13 @@ export type GithubConfig = {
   readonly sourceRepo?: string;
 };
 
+export type GithubWebhookConfig = {
+  /** The secret set in the App's webhook settings, which GitHub signs its webhooks with. */
+  readonly secret: string;
+  /** The one user, besides the App, whose actions become events. */
+  readonly trustedLogin: string;
+};
+
 export const loadGithubConfig = (dataDir: string, env: NodeJS.ProcessEnv = process.env): GithubConfig => {
   const { GITHUB_APP_ID: appId } = env;
   if (!appId) throw new Error("GITHUB_APP_ID is required");
@@ -18,13 +25,6 @@ export const loadGithubConfig = (dataDir: string, env: NodeJS.ProcessEnv = proce
     installationId: env.GITHUB_INSTALLATION_ID ? Number(env.GITHUB_INSTALLATION_ID) : undefined,
     sourceRepo: env.WINSTON_SOURCE_REPO || undefined,
   };
-};
-
-export type GithubWebhookConfig = {
-  /** The secret set in the App's webhook settings, which GitHub signs its webhooks with. */
-  readonly secret: string;
-  /** The one user, besides the App, whose actions become events. */
-  readonly trustedLogin: string;
 };
 
 export const loadGithubWebhookConfig = (env: NodeJS.ProcessEnv = process.env): GithubWebhookConfig => {
