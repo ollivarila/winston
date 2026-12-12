@@ -16,9 +16,9 @@ export const EVENT_ENTRY_KIND = "winston.event";
 
 export type EventRouterOptions = {
   readonly bus: EventBus;
-  readonly conversation: Pick<ConversationHandle, "submit">;
-  /** For reading the answer of a settled run; read-only. */
-  readonly storage: Pick<Storage, "entry">;
+  readonly conversation: Pick<ConversationHandle, "id" | "submit">;
+  /** For recognizing duplicates and reading the answer of a settled run; read-only. */
+  readonly storage: Pick<Storage, "entry" | "submissionByRequest">;
 };
 
 /**
@@ -35,7 +35,8 @@ export const startEventRouter = ({ bus, conversation, storage }: EventRouterOpti
     const key = `${event.source}:${event.id}`;
     const received = Date.now();
     const fields = { key, type: event.type };
-    log.info("event.received", fields);
+    // Only for the logs: `submit` drops a duplicate by itself, but does not say so.
+    const duplicate = (await storage.submissionByRequest(conversation.id, key, context)) !== undefined;
     const submission = await conversation.submit(
       {
         type: "input",
@@ -45,6 +46,12 @@ export const startEventRouter = ({ bus, conversation, storage }: EventRouterOpti
       },
       context,
     );
+    // Publishers resend events, e.g. after a restart. Logged apart, so counts and durations cover each event once.
+    if (duplicate) {
+      log.info("event.duplicate", fields);
+      return;
+    }
+    log.info("event.received", fields);
     // Acknowledge on admission; the reaction runs in the background.
     const reaction = submission
       .wait(waitContext)
