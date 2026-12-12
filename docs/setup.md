@@ -34,6 +34,18 @@ The reasons are in [ADR 0007](adr/0007-github-access.md).
 4. Webhook: set the URL (`https://hooks.example.com/hooks/github`), content type `application/json`, and a secret (`openssl rand -hex 32`, also in `GITHUB_WEBHOOK_SECRET`). Subscribe to Issue comment, Pull request, Pull request review, Pull request review comment, Pull request review thread, Check suite and Push.
 5. Each installed repo: protect the default branch (PR, 1 approval, CI green, no bypass) and keep secrets out of reach of PR runs. For this repo: create environment `production` limited to `main`, without a required reviewer (that would make every deploy wait for a click), and move the deploy secrets into it.
 
+## Grafana
+
+1. Alerting → Contact points: add a webhook with URL `https://hooks.example.com/hooks/grafana`, method POST, and an HMAC secret (`openssl rand -hex 32`, also in `GRAFANA_WEBHOOK_SECRET`). Keep the default signature header and leave the timestamp header empty: with one, the signature differs and every alert is refused.
+2. Route only the alerts winston should handle to it, e.g. with a label `winston=true` on the rule and a notification policy that matches it. Send them to yourself too, for when he is down.
+3. Alert on his own errors: a rule on the Loki datasource, as an instant query, firing when above 0, with no data treated as OK:
+
+```
+sum by (event, error, stack) (count_over_time({syslog_identifier="winston"} |= `"level":"error"` | json event, error, stack [5m]))
+```
+
+The labels are all he sees of an error, so a rule for another service should carry its error the same way.
+
 ## Deploy
 
 Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.

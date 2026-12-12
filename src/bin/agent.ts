@@ -11,6 +11,7 @@ import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
+import { createGrafanaExtension } from "../features/grafana/extension.ts";
 import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
@@ -48,7 +49,12 @@ await using winston = await startWinston(
       createWebSearchExtension(createExa(config.exaApiKey)),
     ],
     // Only the root conversation talks to people, schedules work and starts subagents.
-    rootExtensions: [createDiscordExtension(discord), createCronExtension(cronJobs), SubagentExtension],
+    rootExtensions: [
+      createDiscordExtension(discord),
+      createCronExtension(cronJobs),
+      createGrafanaExtension(),
+      SubagentExtension,
+    ],
     onReport: logReport,
   },
   context,

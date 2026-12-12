@@ -7,7 +7,7 @@ Personal agent that is always on. He reacts to events, such as a Discord message
 - [PRD](docs/prd.md): what winston is and why.
 - [Features](docs/features): what each part does, with user stories and acceptance criteria. One doc per folder in `src/features/`.
 - [ADRs](docs/adr): design decisions and their reasons.
-- [Setup](docs/setup.md): one-time setup of the server, Discord, webhooks and GitHub.
+- [Setup](docs/setup.md): one-time setup of the server, Discord, webhooks, GitHub and Grafana.
 
 ## Architecture
 
@@ -15,6 +15,7 @@ Personal agent that is always on. He reacts to events, such as a Discord message
 flowchart LR
   discordIn[Discord]
   githubIn[GitHub]
+  grafanaIn[Grafana]
   proxy["Reverse proxy<br/>(public host)"]
 
   subgraph zeus
@@ -42,6 +43,7 @@ flowchart LR
 
   discordIn -->|messages| discordPub
   githubIn -->|webhooks| proxy --> webhookPub
+  grafanaIn -->|alerts| proxy
   discordPub -->|event| bus
   webhookPub -->|event| bus
   cron -->|event| bus

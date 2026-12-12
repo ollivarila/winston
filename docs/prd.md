@@ -56,6 +56,8 @@ No plans to package as a product yet.
 - **Code changes** — he opens PRs under his own name, then handles reviews,
   failed CI and conflicts without being asked. He changes his own source the
   same way.
+- **Self-repair** — alerts on his own errors, or on other services, lead to a fix
+  or a message without being asked.
 
 For code, the human is the merge gate: Winston never merges, and nothing reaches a default
 branch without human approval. The goal is less work per review, not no review.

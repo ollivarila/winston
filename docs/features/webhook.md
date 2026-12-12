@@ -1,12 +1,13 @@
 # Feature: Webhook
 
 **PRD:** [PRD](../prd.md) · **Related:** [Events](events.md) ·
-[GitHub](github.md) · [ADR 0003: Webhooks](../adr/0003-webhooks.md)
+[GitHub](github.md) · [Grafana](grafana.md) ·
+[ADR 0003: Webhooks](../adr/0003-webhooks.md)
 
 ## Overview
 
 Services on the internet can tell Winston that something happened, at the moment
-it does. GitHub is the only one so far.
+it does: GitHub and Grafana so far.
 
 ## User stories
 

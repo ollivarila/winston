@@ -43,8 +43,8 @@ on a dashboard. Without it, work done while nobody watches cannot be checked.
 
 ## Non-goals
 
-Alerts, a spending limit (the inference provider enforces one), and cost per task
-or PR.
+Sending alerts (Grafana does, see [Grafana](grafana.md)), a spending limit (the
+inference provider enforces one), and cost per task or PR.
 
 ## Open questions
 
