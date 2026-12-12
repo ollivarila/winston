@@ -1409,6 +1409,246 @@
           }
         }
       }
+    },
+    "panel-22": {
+      "kind": "Panel",
+      "spec": {
+        "id": 22,
+        "title": "Events by type",
+        "description": "New events, without resent ones. The legend shows the total of each type.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (type) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.received\"` | json type [$__interval]))",
+                      "legendFormat": "{{type}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": true,
+                "calcs": ["sum"]
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "stacking": {
+                    "mode": "normal"
+                  }
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-23": {
+      "kind": "Panel",
+      "spec": {
+        "id": 23,
+        "title": "Event outcomes",
+        "description": "What became of the events: answered (done), resent and dropped (duplicate), invalid and dropped (rejected), or failed.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (event) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.` != `\"event\":\"event.received\"` | json event [$__interval]))",
+                      "legendFormat": "{{event}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": true,
+                "calcs": ["sum"]
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "stacking": {
+                    "mode": "normal"
+                  }
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-24": {
+      "kind": "Panel",
+      "spec": {
+        "id": 24,
+        "title": "Event latency p95 by type",
+        "description": "From received to answered.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "quantile_over_time(0.95, {host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"event.done\"` | json type, durationMs | unwrap durationMs | __error__=\"\" [$__interval]) by (type)",
+                      "legendFormat": "{{type}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom"
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "line",
+                  "fillOpacity": 10
+                },
+                "unit": "ms"
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-25": {
+      "kind": "Panel",
+      "spec": {
+        "id": 25,
+        "title": "GitHub webhooks by type",
+        "description": "Webhooks from GitHub, and whether they became events (published) or are not reported (ignored).",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (type, action, outcome) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"github.webhook\"` | json type, action, first=\"events[0]\" | label_format outcome=`{{if .first}}published{{else}}ignored{{end}}` [$__interval]))",
+                      "legendFormat": "{{type}}.{{action}} {{outcome}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": true,
+                "calcs": ["sum"]
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "stacking": {
+                    "mode": "normal"
+                  }
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
     }
   },
   "layout": {
@@ -1554,7 +1794,7 @@
             "height": 8,
             "element": {
               "kind": "ElementReference",
-              "name": "panel-11"
+              "name": "panel-22"
             }
           }
         },
@@ -1567,7 +1807,7 @@
             "height": 8,
             "element": {
               "kind": "ElementReference",
-              "name": "panel-12"
+              "name": "panel-23"
             }
           }
         },
@@ -1576,6 +1816,58 @@
           "spec": {
             "x": 0,
             "y": 20,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-24"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 12,
+            "y": 20,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-25"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 28,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-11"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 12,
+            "y": 28,
+            "width": 12,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-12"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 36,
             "width": 12,
             "height": 8,
             "element": {
@@ -1588,7 +1880,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 20,
+            "y": 36,
             "width": 12,
             "height": 8,
             "element": {
@@ -1601,7 +1893,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 28,
+            "y": 44,
             "width": 12,
             "height": 8,
             "element": {
@@ -1614,7 +1906,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 28,
+            "y": 44,
             "width": 12,
             "height": 8,
             "element": {
@@ -1627,7 +1919,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 36,
+            "y": 52,
             "width": 12,
             "height": 8,
             "element": {
@@ -1640,7 +1932,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 36,
+            "y": 52,
             "width": 12,
             "height": 8,
             "element": {
@@ -1653,7 +1945,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 44,
+            "y": 60,
             "width": 24,
             "height": 10,
             "element": {
@@ -1666,7 +1958,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 54,
+            "y": 70,
             "width": 24,
             "height": 10,
             "element": {
@@ -1679,7 +1971,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 64,
+            "y": 80,
             "width": 24,
             "height": 10,
             "element": {
