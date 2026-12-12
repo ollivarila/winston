@@ -27,9 +27,13 @@ agent.
 ### A GitHub webhook is turned into our event directly
 
 The handler checks GitHub's signature, and an adapter makes the event from the
-payload. It keeps only events on Winston's own PRs, and only comments and reviews
-written by the trusted login. Checks are the exception, see Consequences.
-Nothing about the PR is read from GitHub's API.
+payload. Comments, reviews and the PR's own life are kept only on Winston's own
+PRs and only when the trusted login wrote them. Checks are the exception, see
+Consequences, and so are pushes, which belong to no PR.
+
+The one API call is the App's own login, cached after the first webhook and used
+to tell Winston's PRs and comments from everyone else's. Nothing about the PR
+itself is read from GitHub's API.
 
 ## Alternatives considered
 
@@ -52,7 +56,9 @@ Nothing about the PR is read from GitHub's API.
 - **Events can be lost** — GitHub does not resend a webhook when sampo, the
   tunnel, the publisher or the agent is down. It can be resent by hand from the
   App's settings for a few days; the agent drops what it already has.
-- **One event per check suite** — a commit with several CI workflows gives
-  several events. The payload does not say whose PR it is, so checks are
-  reported when Winston or the trusted login started them. That includes the
-  trusted login's own PRs.
+- **One event per PR of a check suite** — a commit with several CI workflows
+  gives several events, and so does a suite that covers several PRs. The
+  payload does not say whose PR it is, so checks are reported when Winston or
+  the trusted login started them. That includes the trusted login's own PRs.
+- **Pushes are not filtered by author** — `github.push` reports a branch push
+  unless Winston or Dependabot caused it.

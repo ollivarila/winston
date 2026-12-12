@@ -33,8 +33,8 @@ Two separate things need protecting:
 ### Tools run as a separate user over SSH (option C)
 
 The harness stays on `prod` with its secrets and storage. Tools run as a new
-`winston` user through pi-env's daemon, started over SSH to
-`winston@localhost`. `winston` owns only the workspace: it cannot read
+`winston-sandbox` user through pi-env's daemon, started over SSH to
+`winston-sandbox@localhost`. That user owns only the workspace: it cannot read
 `prod`'s files (winston's and other services' secrets), environment or memory,
 and this holds even if a later sandbox fails.
 
@@ -127,15 +127,16 @@ Chosen: C now; B and the Discord allowlist next.
 ## Consequences
 
 - **Setup on zeus** —
-  1. Create `winston` with home mode 750; check `prod`'s home is 750 too.
+  1. Create `winston-sandbox` with home mode 750; check `prod`'s home is 750 too.
   2. As `prod`, make a key pair without passphrase in the data dir's `ssh/`
-     folder; add its public key to `winston`'s `authorized_keys` with the
+     folder; add its public key to `winston-sandbox`'s `authorized_keys` with the
      options above.
-  3. Create the workspace in `winston`'s home.
+  3. Create the workspace in `winston-sandbox`'s home.
   4. Set the sandbox host, user and workspace in the env file, then run the
      trust command once and compare fingerprints.
 
 - **Any sandbox** — tools see only the workspace. Work outside it (e.g.
   checking other services) needs explicit, narrow tools instead of raw bash.
-- **Network off by default** — winston cannot fetch URLs until allowed.
+- **Network stays open** — C does not cut it: winston can still fetch URLs.
+  Option B, later, closes it.
 - **Harness stays on `prod`** — no state move, deploy unchanged.

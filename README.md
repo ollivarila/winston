@@ -101,7 +101,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_SANDBOX_KEY`    | `$WINSTON_DATA_DIR/ssh/id_ed25519`                        |
 | `WINSTON_WORKSPACE`      | required (agent cwd, path on the sandbox)                 |
 | `WINSTON_MODEL`          | `deepseek/deepseek-v4.1-flash-1017`                       |
-| `TZ`                     | system time zone; cron schedules use it                   |
+| `TZ`                     | process time zone `Intl` reports; cron uses it            |
 | `DISCORD_BOT_TOKEN`      | required                                                  |
 | `DISCORD_CHANNEL_ID`     | required                                                  |
 | `GITHUB_APP_ID`          | required                                                  |
@@ -122,11 +122,11 @@ curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
   -d '{"id":"1","source":"manual","type":"test.ping","time":"2026-12-12T00:00:00Z"}'
 ```
 
-202 means stored. An event with a `source` and `id` seen before is dropped.
+202 means every subscriber acknowledged the event, so the router has stored it in the conversation. 400 and 413 will never be accepted, 503 means try again. The bus itself stores nothing. An event with a `source` and `id` seen before is dropped.
 
 ## Cron jobs
 
-Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me at 17". He keeps the jobs in `$WINSTON_DATA_DIR/cron.json`; stop the agent before editing it by hand. Runs missed while the agent was down give one late event. See [ADR 0004](docs/adr/0004-cron.md).
+Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me on 2026-03-01 at 17". A repeating job has five cron fields; a job that runs once needs an ISO 8601 date and time. He keeps the jobs in `$WINSTON_DATA_DIR/cron.json`; stop the agent before editing it by hand. Runs missed while the agent was down give one late event. See [ADR 0004](docs/adr/0004-cron.md).
 
 ## Memory
 
@@ -149,18 +149,18 @@ hooks.example.com {
 
 See [the spec](docs/spec/2026-12-11-github-access-design.md). One-time:
 
-1. Create a GitHub App. Repository permissions: Contents write, Pull requests write, Checks read, Commit statuses read, Issues read (needed for the webhooks of PR comments). Nothing else, in particular not Workflows.
+1. Create a GitHub App. Repository permissions: Contents write, Pull requests write, Checks read, Commit statuses read, Issues read (needed for the webhooks of PR comments), plus Metadata read, which GitHub grants with the rest. Nothing else, in particular not Workflows.
 2. Install it on the repos winston may work on ("only select repositories"). Put its private key at `GITHUB_APP_PRIVATE_KEY` (mode 600, harness user) and set the `GITHUB_*` vars in the env file.
 3. Install `gh` for the sandbox user.
 4. Webhook: set the URL (`https://hooks.example.com/hooks/github`), content type `application/json`, and a secret (`openssl rand -hex 32`, also in `GITHUB_WEBHOOK_SECRET`). Subscribe to Issue comment, Pull request, Pull request review, Pull request review comment, Pull request review thread, Check suite and Push.
-5. Each installed repo: protect the default branch (PR, 1 approval, CI green, no bypass) and keep secrets out of reach of PR runs. For this repo: create environment `production` limited to `main` (optionally with a required reviewer) and move the deploy secrets into it.
+5. Each installed repo: protect the default branch (PR, 1 approval, CI green, no bypass) and keep secrets out of reach of PR runs. For this repo: create environment `production` limited to `main`, without a required reviewer (that would make every deploy wait for a click), and move the deploy secrets into it.
 
 ## Deploy
 
-Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@webhook`). A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its unit added to the deploy step. Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
+Every push to `main`, merges included, deploys to the server over SSH via a jump host once CI passes. Run the CI workflow by hand (`workflow_dispatch`) to redeploy. It restarts the agent (`winston`) and the publishers (`winston-publisher@discord`, `winston-publisher@webhook`). A new publisher needs an entrypoint `src/bin/<name>-publisher.ts` and its instance added to `UNITS` in the deploy step (it reuses the `winston-publisher@` unit template). Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
 
-Grafana dashboard: `deploy/grafana/winston-logs.json`, in the dashboard schema v2. Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
+Grafana dashboard: `deploy/grafana/winston-logs.json`, in the v2 dashboard schema (`elements`/`layout`, not the older `panels`). Paste it into the dashboard's JSON model (Edit → Settings → JSON Model). Queries use the default Loki datasource.
 
-Logs are one JSON object per line (`level`, `event`, fields), e.g. `event.received` and `event.done` (once per event), `event.duplicate` (a resent one, dropped), `event.rejected` (not a valid event, dropped), `context.request` (estimated tokens per part of the context), `context.compact`, `model.response` (tokens, context size, cost), `tool.result` (tool, ok, duration), `harness.report`. The dashboard's metrics are computed from these in Loki.
+Logs are one JSON object per line (`level`, `event`, fields), e.g. `event.received` and `event.done` (once per event), `event.duplicate` (a resent one, dropped), `event.rejected` (not a valid event, dropped), `context.request` (estimated tokens per part of the context), `context.compact`, `model.response` (tokens, context size, cost), `tool.result` (tool, ok, `durationMs`), `harness.report`. Others report failures and connections: `event.failed`, `event.unanswered`, `event.delivery_failed`, `github.webhook`, `webhook.received`, `webhook.failed`, `discord.*`, `mcp.*`, `subagent.*`, `cron.publish_failed`, `winston.up`, `publisher.up`. The dashboard's metrics are computed from these in Loki.
 
 One-time on the server: create `~/winston/env` (mode 600) with `OPENROUTER_API_KEY=...`. The service won't start without it.
