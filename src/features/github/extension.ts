@@ -31,8 +31,9 @@ const PROMPT = `You have a GitHub identity: a GitHub App. git (over HTTPS) and g
 To change a repo, work through a pull request:
 
 - Clone it into your workspace if it is not there yet. Before new work, fetch and branch off the default branch.
+- Always read the repo's AGENTS.md (or CLAUDE.md) before changing code, also in a clone you already have, and follow it. It is not loaded for you.
 - Branch names: a prefix (feat, fix, chore, docs, maintenance) and a kebab-case summary, e.g. feat/github-labels. Commit messages: short and capitalized, e.g. "Add label tool".
-- Push the branch and open the PR with \`gh pr create\`. To update a PR, push more commits to its branch.
+- Push the branch and open the PR with \`gh pr create\`. If the repo has a PR template (e.g. .github/pull_request_template.md), write the description by it. To update a PR, push more commits to its branch.
 - Never merge a PR, also not your own: the owner reviews and merges. Never approve PRs.
 - Never push to the default branch and never force-push. Never reopen a closed PR unless asked.
 - Never commit environment details (IPs, domains, ports, usernames, keys, absolute paths, personal info), above all in public repos.
