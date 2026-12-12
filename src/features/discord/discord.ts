@@ -23,7 +23,7 @@ export type Discord = AsyncDisposable & {
   readonly presence: PresencePublisher;
 };
 
-/** What the status shows while the agent works; see `createDiscordExtension`. */
+/** What the status shows while the agent works; see `createPresenceExtension`. */
 export type PresenceOptions = {
   /** Shown while nothing is running. Without it the bot just shows as online. */
   readonly idle?: string;
@@ -58,19 +58,8 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
   };
 };
 
-/**
- * Lets the agent post to the channel, optionally as a reply to one of its messages, and keeps the bot's status in step
- * with what the agent is doing: "Thinking…" while a generation runs, the tool name while a tool call runs, and the idle
- * text otherwise.
- *
- * Hooks only observe, and a failing presence update is logged rather than thrown: presence must never fail a run.
- * Active calls are keyed by id, so a hook rerun on a parked call's wake cannot double count, and overlapping calls that
- * finish out of order fall back to a remaining label. A call cut off by a restart leaves a stale label at worst.
- */
-export const createDiscordExtension = (
-  { client, channelId, ready, presence }: Discord,
-  { idle, showDetail = false }: PresenceOptions = {},
-): Extension => {
+/** Lets the agent post to the channel, optionally as a reply to one of its messages. */
+export const createDiscordExtension = ({ client, channelId }: Pick<Discord, "client" | "channelId">): Extension => {
   const send = defineTool({
     name: "discord_send",
     description:
@@ -94,19 +83,6 @@ export const createDiscordExtension = (
       return { output: [{ type: "text", text: `Sent message ${sent.id}` }] };
     },
   });
-  // By task id and call id: hooks run again on every wake of a parked call, and calls finish out of order.
-  const generations = new Set<string | number>();
-  const tools = new Map<string, string>();
-
-  const show = (): void => {
-    if (tools.size > 0) presence.show(presenceFor("online", [...tools.values()].at(-1) ?? "a tool call"));
-    else if (generations.size > 0) presence.show(presenceFor("online", "Thinking…"));
-    else presence.show(presenceFor(idle === undefined ? "online" : "idle", idle));
-  };
-
-  // A process starting with nothing pending shows the idle status straight away instead of waiting for a first task.
-  void ready.then(() => show());
-
   return defineExtension({
     name: "discord",
     tools: [send],
@@ -117,16 +93,51 @@ export const createDiscordExtension = (
           "discord.message events are people writing to you. Answer them with discord_send when a reply is warranted; your final reply is not shown to them.",
       ),
     ],
+  });
+};
+
+/**
+ * Keeps the bot's status in step with what the agent and its subagents are doing: "Thinking…" while a generation runs,
+ * the tool name while a tool call runs, and the idle text otherwise.
+ *
+ * Hooks only observe, and a failing presence update is logged rather than thrown: presence must never fail a run.
+ * Active calls are keyed by id, so a hook rerun on a parked call's wake cannot double count, and overlapping calls that
+ * finish out of order fall back to a remaining label. A call cut off by a restart leaves a stale label at worst.
+ */
+export const createPresenceExtension = (
+  { ready, presence }: Pick<Discord, "ready" | "presence">,
+  { idle, showDetail = false }: PresenceOptions = {},
+): Extension => {
+  const requests = new Set<AbortSignal>();
+  // By call id: hooks run again on every wake of a parked call, and calls finish out of order.
+  const tools = new Map<string, string>();
+
+  const show = (): void => {
+    if (tools.size > 0) presence.show(presenceFor("online", [...tools.values()].at(-1) ?? "a tool call"));
+    else if (requests.size > 0) presence.show(presenceFor("online", "Thinking…"));
+    else presence.show(presenceFor(idle === undefined ? "online" : "idle", idle));
+  };
+
+  // A process starting with nothing pending shows the idle status straight away instead of waiting for a first task.
+  void ready.then(() => show());
+
+  return defineExtension({
+    name: "discord-presence",
     hooks: [
       hook(GenerationTask, {
-        // Runs again for every request attempt; adding to the set is idempotent.
-        beforeRequest: (_request, api) => {
-          generations.add(api.taskId);
-          show();
-          return undefined;
-        },
-        afterResponse: (_message, api) => {
-          generations.delete(api.taskId);
+        // The signal aborts when the request's phase ends, answered or not.
+        beforeRequest: (_request, _api, { abortSignal }) => {
+          // Already aborted: the event below would never come.
+          if (abortSignal === undefined || abortSignal.aborted) return undefined;
+          requests.add(abortSignal);
+          abortSignal.addEventListener(
+            "abort",
+            () => {
+              requests.delete(abortSignal);
+              show();
+            },
+            { once: true },
+          );
           show();
           return undefined;
         },
