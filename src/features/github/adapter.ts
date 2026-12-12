@@ -5,9 +5,11 @@ type Pull = {
   readonly number: number;
   readonly title: string;
   readonly user: User;
-  readonly head: { readonly ref: string };
+  readonly head: { readonly ref: string; readonly sha?: string };
   readonly merged?: boolean;
   readonly draft?: boolean;
+  readonly updated_at?: string;
+
   readonly closed_at?: string | null;
 };
 type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
@@ -43,6 +45,21 @@ export type GithubPayload = {
     readonly body: string | null;
     readonly state: string;
     readonly submitted_at: string;
+  };
+  /** A review thread: the root comment and its replies, as the webhook and the GraphQL API shape them. */
+  readonly thread?: {
+    readonly id?: string;
+    readonly node_id?: string;
+    readonly isResolved?: boolean;
+    readonly path?: string;
+    readonly line?: number | null;
+    readonly comments?: readonly {
+      readonly id: number;
+      readonly user: User;
+      readonly body: string;
+      readonly created_at?: string;
+      readonly submitted_at?: string;
+    }[];
   };
   readonly check_suite?: {
     readonly id: number;
@@ -122,14 +139,60 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
         event(`checks:${id}:${number}:${time}`, "checks", time, { number, branch: head.ref }, { sha, conclusion }),
       );
     }
+    case "pull_request.opened":
+    case "pull_request.reopened":
+    case "pull_request.ready_for_review":
+    case "pull_request.converted_to_draft":
+    case "pull_request.synchronize": {
+      if (!pull || !pr) return [];
+      const action = payload.action ?? "";
+      const name = LIFECYCLE_NAMES[action];
+      if (!name) return [];
+      // Everything but `opened` is a move inside the PR's life, so its time keeps it apart from the next one.
+      const moved = action !== "opened";
+      const id = moved ? `${action}:${pull.number}:${pull.updated_at ?? ""}` : `opened:${pull.number}`;
+      // The new head is what a review and CI then talk about, so it goes on the event that moved it.
+      const data = action === "synchronize" ? { after: pull.head.sha ?? null } : { draft: pull.draft ?? false };
+      return [event(id, name, pull.updated_at ?? "", pr, data)];
+    }
     case "pull_request.closed":
       if (!pull || !pr) return [];
       return [event(`closed:${pull.number}`, "closed", pull.closed_at ?? "", pr, { merged: pull.merged ?? false })];
+    case "pull_request_review_thread.resolved":
+    case "pull_request_review_thread.unresolved": {
+      if (!pr) return [];
+      const { thread } = payload;
+      if (!thread) return [];
+      // The root comment is the first in the thread; replies follow and are not repeated here.
+      const [root] = thread.comments ?? [];
+      if (root && root.user.login !== trusted) return [];
+      const resolved = payload.action === "resolved";
+      const id = thread.id ?? thread.node_id ?? "";
+      return [
+        event(`review_thread:${id}:${payload.action}`, "review_thread", root?.created_at ?? "", pr, {
+          id,
+          resolved,
+          path: thread.path ?? null,
+          line: thread.line ?? null,
+          body: root?.body ?? "",
+          by: payload.sender?.login ?? null,
+        }),
+      ];
+    }
     // Where a push goes from here is decided by the caller, which knows the run's branch: a push to `main` is a
     // deploy, a push to a PR's branch tells it what it now holds.
     default:
       return [];
   }
+};
+
+/** Event names for the `pull_request` actions that report the PR's own life, in the event type's suffix. */
+const LIFECYCLE_NAMES: Readonly<Record<string, string>> = {
+  opened: "opened",
+  reopened: "opened",
+  ready_for_review: "ready",
+  converted_to_draft: "draft",
+  synchronize: "synchronize",
 };
 
 /** The branch a ref points at, `main` for `refs/heads/main`; undefined for tags. */

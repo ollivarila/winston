@@ -86,8 +86,44 @@ describe("toEvents", () => {
     const plain = { number: 7, title: "Bug", user: bot };
     expect(convert("issue_comment", { action: "created", issue: plain, comment })).toEqual([]);
     expect(convert("issue_comment", { action: "edited", issue, comment })).toEqual([]);
-    expect(convert("pull_request", { action: "synchronize", pull_request })).toEqual([]);
+    expect(
+      convert("pull_request", { action: "synchronize", pull_request: { ...pull_request, user: stranger } }),
+    ).toEqual([]);
     expect(convert("ping", {})).toEqual([]);
+  });
+});
+
+describe("pull request lifecycle", () => {
+  const withHead = { ...pull_request, head: { ref: "feat/thing", sha: "abc" }, updated_at: at };
+
+  const one = (action: string) => convert("pull_request", { action, pull_request: withHead })[0];
+
+  it("reports an open, a ready-for-review, a draft and a push to the branch", () => {
+    expect(one("opened")).toMatchObject({ id: "o/r:opened:7", type: "github.pr.opened", time: at });
+    expect(one("ready_for_review")).toMatchObject({ id: `o/r:ready_for_review:7:${at}`, type: "github.pr.ready" });
+    expect(one("converted_to_draft")).toMatchObject({ id: `o/r:converted_to_draft:7:${at}`, type: "github.pr.draft" });
+    expect(one("synchronize")?.data).toMatchObject({ after: "abc" });
+    expect(one("synchronize")?.type).toBe("github.pr.synchronize");
+  });
+
+  it("reports a resolved and an unresolved review thread", () => {
+    const thread = {
+      id: "t1",
+      path: "src/a.ts",
+      line: 3,
+      comments: [{ id: 2, user: owner, body: "rename this", created_at: at }],
+    };
+    const [resolved] = convert("pull_request_review_thread", {
+      action: "resolved",
+      pull_request: withHead,
+      thread: { ...thread, isResolved: true },
+    } as GithubPayload);
+    expect(resolved).toMatchObject({
+      id: "o/r:review_thread:t1:resolved",
+      type: "github.pr.review_thread",
+      data: { pr: { ...pr, branch: "feat/thing" }, id: "t1", resolved: true, path: "src/a.ts", line: 3 },
+    });
+    expect(resolved?.data).toMatchObject({ body: "rename this" });
   });
 });
 
