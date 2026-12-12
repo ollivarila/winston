@@ -9,6 +9,7 @@ export type Config = {
   readonly sandbox: SandboxConfig;
   readonly discord: DiscordConfig;
   readonly github: GithubConfig;
+  readonly exaApiKey: string | undefined;
 };
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
@@ -19,5 +20,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     sandbox: loadSandboxConfig(dataDir, env),
     discord: loadDiscordConfig(env),
     github: loadGithubConfig(dataDir, env),
+    exaApiKey: env.EXA_API_KEY,
   };
 };
