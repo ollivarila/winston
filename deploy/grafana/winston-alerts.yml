@@ -1,0 +1,44 @@
+# Alert rules on winston's logs, imported over Grafana's API; see docs/setup.md.
+# notify=winston: he may be able to fix it. notify=owner: he is down, cannot answer, or costs too much.
+groups:
+  - name: winston
+    interval: 1m
+    rules:
+      # One alert per distinct error. Its labels are all winston sees of it. Failed model calls and the runs they end
+      # are left out: he cannot fix them, and an alert would only start another run that fails.
+      - alert: Winston error
+        expr: |
+          sum by (event, error, stack) (
+            count_over_time({syslog_identifier="winston"} |= `"level":"error"` | json event, error, stack | event !~ "model.response|event.unanswered" [5m])
+          ) > 0
+        labels:
+          notify: winston
+        annotations:
+          summary: "Winston logged an error: {{ $labels.event }}"
+
+      - alert: Winston cannot answer
+        expr: |
+          sum(count_over_time({syslog_identifier="winston"} |= `"event":"event.unanswered"` [10m])) > 0
+        labels:
+          notify: owner
+        annotations:
+          summary: "Winston gave up on an event, e.g. because the model provider is down"
+
+      - alert: Winston service crashed
+        expr: |
+          sum(count_over_time({syslog_identifier="systemd"} |= "winston" |~ "(?i)failed|main process exited" [5m])) > 0
+        labels:
+          notify: owner
+        annotations:
+          summary: "A winston service crashed or did not start"
+
+  - name: winston-cost
+    interval: 30m
+    rules:
+      - alert: Winston cost
+        expr: |
+          sum(sum_over_time({syslog_identifier="winston"} |= `"event":"model.response"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 1
+        labels:
+          notify: owner
+        annotations:
+          summary: "Winston cost over $1 in the last 24 hours"

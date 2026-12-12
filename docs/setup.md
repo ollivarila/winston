@@ -37,14 +37,19 @@ The reasons are in [ADR 0007](adr/0007-github-access.md).
 ## Grafana
 
 1. Alerting → Contact points: add a webhook with URL `https://hooks.example.com/hooks/grafana`, method POST, and an HMAC secret (`openssl rand -hex 32`, also in `GRAFANA_WEBHOOK_SECRET`). Keep the default signature header and leave the timestamp header empty: with one, the signature differs and every alert is refused.
-2. Route only the alerts winston should handle to it, e.g. with a label `winston=true` on the rule and a notification policy that matches it. Send them to yourself too, for when he is down.
-3. Alert on his own errors: a rule on the Loki datasource, as an instant query, firing when above 0, with no data treated as OK:
+2. Add a contact point for yourself too, not in winston's Discord channel. It gets what he cannot handle, such as being down.
+3. Notification policies: send `notify=winston` to his contact point and `notify=owner` to yours.
+4. Import [the alert rules](../deploy/grafana/winston-alerts.yml) over the API, since the import form only offers Prometheus datasources. Use a token of a service account with the Editor role, and the UID from the Loki datasource's page URL. The rules go to the folder `winston`; running it again replaces them:
 
-```
-sum by (event, error, stack) (count_over_time({syslog_identifier="winston"} |= `"level":"error"` | json event, error, stack [5m]))
+```sh
+sed 's/^groups:/winston:/' deploy/grafana/winston-alerts.yml |
+  curl "$GRAFANA_URL/api/convert/prometheus/config/v1/rules" \
+    -H "Authorization: Bearer $GRAFANA_TOKEN" \
+    -H "X-Grafana-Alerting-Datasource-UID: $LOKI_UID" \
+    -H "Content-Type: application/yaml" --data-binary @-
 ```
 
-The labels are all he sees of an error, so a rule for another service should carry its error the same way.
+The labels and annotations are all he sees of an alert, so a rule for another service should carry its error in them, and the label `notify=winston`.
 
 ## Deploy
 
