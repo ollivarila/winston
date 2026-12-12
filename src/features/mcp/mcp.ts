@@ -13,7 +13,6 @@ import {
   StreamableHttpTransport,
   type Tool,
   toLlmContent,
-  validateMcpServerConfig,
 } from "@earendil-works/pi-mcp";
 import { unsafe } from "@earendil-works/pi-schema";
 import { log } from "../../shared/log.ts";
@@ -25,31 +24,20 @@ const MAX_RETRY_MS = 5 * 60_000;
 
 /**
  * The servers Winston uses, hardcoded. Their names become tool name and namespace prefixes
- * (`mcp__<server>__<tool>`), so they are letters, digits, `_` and `-`.
+ * (`mcp__<server>__<tool>`), so they are letters, digits, `_` and `-`. Only http ones: a stdio server would run outside
+ * the tool sandbox, with Winston's secrets in its environment.
  *
  * Context7's public endpoint works without a key at a low rate; `CONTEXT7_API_KEY`, when set, is sent as the header.
  */
-export const defaultMcpServers = (env: NodeJS.ProcessEnv = process.env): Record<string, McpServerEntry> => {
-  const context7: Record<string, unknown> = { type: "http", url: "https://mcp.context7.com/mcp" };
+export const defaultMcpServers = (env: NodeJS.ProcessEnv = process.env): Record<string, McpHttpServerConfig> => {
   const apiKey = env.CONTEXT7_API_KEY;
-  if (apiKey) context7.headers = { CONTEXT7_API_KEY: apiKey };
-  return { context7 };
-};
-
-/** Validates the entries, dropping the invalid ones with a warning: a typo must not keep Winston from starting. */
-export const loadMcpConfig = (
-  servers: Readonly<Record<string, McpServerEntry>>,
-  env: NodeJS.ProcessEnv = process.env,
-): McpConfig => {
-  const valid: Record<string, McpHttpServerConfig> = {};
-  for (const [name, raw] of Object.entries(servers)) {
-    const result = validateMcpServerConfig(name, withEnv(raw, env));
-    if (result.kind === "invalid") log.warn("mcp.invalid_server", { server: name, error: result.error });
-    // A stdio server would run outside the tool sandbox, with Winston's secrets in its environment.
-    else if (result.kind === "stdio") log.warn("mcp.invalid_server", { server: name, error: "stdio is not supported" });
-    else if (result.config.enabled !== false) valid[name] = result.config;
-  }
-  return { servers: valid };
+  return {
+    context7: {
+      type: "http",
+      url: "https://mcp.context7.com/mcp",
+      ...(apiKey && { headers: { CONTEXT7_API_KEY: apiKey } }),
+    },
+  };
 };
 
 /**
@@ -58,7 +46,7 @@ export const loadMcpConfig = (
  * timeout. A server that is down is retried in the background until disposal.
  */
 export const connectMcp = async (
-  { servers }: McpConfig,
+  servers: Readonly<Record<string, McpHttpServerConfig>>,
   install: (extension: Extension) => void,
   { firstRetryMs = FIRST_RETRY_MS }: { readonly firstRetryMs?: number } = {},
 ): Promise<AsyncDisposable> => {
@@ -114,23 +102,6 @@ export const connectMcp = async (
       await Promise.all(started.map(({ connection }) => connection.close()));
     },
   };
-};
-
-/** One `mcpServers` entry: the same shape Claude and Cursor use, validated by pi-mcp. Only http servers are supported. */
-type McpServerEntry = Record<string, unknown>;
-
-type McpConfig = {
-  readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
-};
-
-/** Replaces `${VAR}` in strings the entry holds, so secrets stay in the env rather than in the code. */
-const withEnv = (value: unknown, env: NodeJS.ProcessEnv): unknown => {
-  if (typeof value === "string") return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name: string) => env[name] ?? "");
-  if (Array.isArray(value)) return value.map((item) => withEnv(item, env));
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withEnv(item, env)]));
-  }
-  return value;
 };
 
 const createConnection = ({ url, headers }: McpHttpServerConfig): Connection => {

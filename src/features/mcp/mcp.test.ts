@@ -5,31 +5,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createRegistry, Harness, MemoryStorage } from "@earendil-works/pi-durable";
 import { describe, expect, it, vi } from "vitest";
-import { connectMcp, defaultMcpServers, loadMcpConfig } from "./mcp.ts";
-
-describe("loadMcpConfig", () => {
-  it("keeps a valid http server", () => {
-    const config = loadMcpConfig({ docs: { type: "http", url: "https://example.test/mcp" } });
-    expect(Object.keys(config.servers)).toEqual(["docs"]);
-  });
-
-  it("drops invalid, disabled and stdio servers", () => {
-    const config = loadMcpConfig({
-      broken: { type: "http", url: 42 },
-      off: { type: "http", url: "https://example.test/mcp", enabled: false },
-      stdio: { command: "some-mcp-server" },
-    });
-    expect(config.servers).toEqual({});
-  });
-
-  it("fills ${VAR} references from the environment", () => {
-    const config = loadMcpConfig(
-      { docs: { type: "http", url: "https://example.test/mcp", headers: { Authorization: "Bearer ${DOCS_TOKEN}" } } },
-      { DOCS_TOKEN: "secret" },
-    );
-    expect(config.servers.docs).toMatchObject({ headers: { Authorization: "Bearer secret" } });
-  });
-});
+import { connectMcp, defaultMcpServers } from "./mcp.ts";
 
 describe("defaultMcpServers", () => {
   it("has Context7, with the key header only when a key is set", () => {
@@ -77,9 +53,7 @@ const startMcpServer = async (tools: readonly FakeTool[]) => {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return {
     state,
-    config: loadMcpConfig({
-      docs: { type: "http", url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` },
-    }),
+    servers: { docs: { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` } },
     [Symbol.asyncDispose]: async () => {
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
@@ -117,7 +91,7 @@ describe("connectMcp", () => {
   it("offers the tools to the model and runs them", async () => {
     await using server = await startMcpServer([{ name: "search" }]);
     const registry = createRegistry();
-    await using _mcp = await connectMcp(server.config, (extension) => registry.install(extension));
+    await using _mcp = await connectMcp(server.servers, (extension) => registry.install(extension));
     await using agent = await startAgent(registry, "mcp__docs__search");
     await agent.root.waitForIdle(context);
 
@@ -132,7 +106,7 @@ describe("connectMcp", () => {
       { name: "bad", properties: { $where: { type: "string" } } },
     ]);
     const registry = createRegistry();
-    await using _mcp = await connectMcp(server.config, (extension) => registry.install(extension));
+    await using _mcp = await connectMcp(server.servers, (extension) => registry.install(extension));
 
     expect(toolNames(registry)).toEqual(["mcp__docs__get_docs", expect.stringMatching(/^mcp__docs__get_docs_\w{8}$/)]);
   });
@@ -140,7 +114,7 @@ describe("connectMcp", () => {
   it("reconnects when the session expired", async () => {
     await using server = await startMcpServer([{ name: "search" }]);
     const registry = createRegistry();
-    await using _mcp = await connectMcp(server.config, (extension) => registry.install(extension));
+    await using _mcp = await connectMcp(server.servers, (extension) => registry.install(extension));
     server.state.session++;
     await using agent = await startAgent(registry, "mcp__docs__search");
     await agent.root.waitForIdle(context);
@@ -152,7 +126,9 @@ describe("connectMcp", () => {
     await using server = await startMcpServer([{ name: "search" }]);
     server.state.up = false;
     const registry = createRegistry();
-    await using _mcp = await connectMcp(server.config, (extension) => registry.install(extension), { firstRetryMs: 5 });
+    await using _mcp = await connectMcp(server.servers, (extension) => registry.install(extension), {
+      firstRetryMs: 5,
+    });
     expect(toolNames(registry)).toEqual([]);
 
     server.state.up = true;
@@ -162,7 +138,7 @@ describe("connectMcp", () => {
   it("cancels a running call when the run is aborted", async () => {
     await using server = await startMcpServer([{ name: "hang" }]);
     const registry = createRegistry();
-    await using _mcp = await connectMcp(server.config, (extension) => registry.install(extension));
+    await using _mcp = await connectMcp(server.servers, (extension) => registry.install(extension));
     await using agent = await startAgent(registry, "mcp__docs__hang");
     await vi.waitFor(() => expect(server.state.hanging).toBe(1));
 

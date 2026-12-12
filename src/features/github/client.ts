@@ -28,13 +28,13 @@ export class TokenCache {
 
 /** Who the App is, and tokens for its installation, which cover every repo the installation has. */
 export class Github {
-  private readonly config: GithubAuth;
+  private readonly config: GithubConfig;
   readonly tokens: TokenCache;
   private privateKey: string | undefined;
   private installationId: number | undefined;
   private cachedBotLogin: string | undefined;
 
-  constructor(config: GithubAuth) {
+  constructor(config: GithubConfig) {
     this.config = config;
     this.tokens = new TokenCache(() => this.mintInstallationToken());
   }
@@ -99,7 +99,5 @@ type Token = {
   /** Epoch ms. */
   readonly expiresAt: number;
 };
-
-type GithubAuth = Pick<GithubConfig, "appId" | "privateKeyFile" | "installationId">;
 
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");

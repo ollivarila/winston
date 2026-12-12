@@ -3,7 +3,8 @@ import { int, obj, opt, str } from "@earendil-works/pi-schema";
 
 /** A service that searches the web and reads pages. Answers in text for the model; throws when it cannot answer. */
 export type WebSearchProvider = {
-  search(query: WebQuery, signal: AbortSignal | undefined): Promise<string>;
+  /** `goal` is what the agent wants to find out. */
+  search(query: { readonly query: string; readonly goal: string }, signal: AbortSignal | undefined): Promise<string>;
   /** The page as markdown, from character `offset` on. */
   read(url: string, offset: number, signal: AbortSignal | undefined): Promise<string>;
 };
@@ -47,11 +48,5 @@ export const createWebSearchExtension = (provider: WebSearchProvider): Extension
       ),
     ],
   });
-
-type WebQuery = {
-  readonly query: string;
-  /** What the agent wants to find out. */
-  readonly goal: string;
-};
 
 const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });

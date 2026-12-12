@@ -28,12 +28,6 @@ export type GithubPayload = {
   readonly before?: string;
   readonly after?: string;
   readonly commits?: readonly { readonly id: string; readonly message: string; readonly timestamp: string }[];
-  readonly deployment_status?: {
-    readonly state: string;
-    readonly environment: string;
-    readonly environment_url?: string | null;
-    readonly created_at: string;
-  };
   readonly review?: {
     readonly id: number;
     readonly user: User;
@@ -46,7 +40,6 @@ export type GithubPayload = {
   readonly thread?: {
     readonly id?: string;
     readonly node_id?: string;
-    readonly isResolved?: boolean;
     readonly path?: string;
     readonly line?: number | null;
     readonly comments?: readonly {
@@ -54,7 +47,6 @@ export type GithubPayload = {
       readonly user: User;
       readonly body: string;
       readonly created_at?: string;
-      readonly submitted_at?: string;
     }[];
   };
   readonly check_suite?: {
@@ -171,7 +163,14 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
       // The new head is what a review and CI then talk about, so it goes on the event that moved it.
       const data = action === "synchronize" ? { after: pull.head.sha ?? null } : { draft: pull.draft ?? false };
       const when = pull.updated_at ?? "";
-      return [event(id, name, when, pr, data), ...conflictEvent(pull, pr, when, event)];
+      const events = [event(id, name, when, pr, data)];
+      // Tells Winston to rebase before a merge is tried. `null` means GitHub has not worked it out yet, which is common
+      // right after a push; then nothing is reported, and a failed merge says so later.
+      if (pull.mergeable === false) {
+        const conflict = { state: pull.mergeable_state ?? "dirty", base: pull.base?.ref ?? null };
+        events.push(event(`conflict:${pull.number}:${pull.head.sha ?? ""}`, "conflict", when, pr, conflict));
+      }
+      return events;
     }
     case "pull_request.closed":
       if (!pull || !pr) return [];
@@ -254,7 +253,7 @@ type Pull = {
   readonly head: { readonly ref: string; readonly sha?: string };
   readonly merged?: boolean;
   readonly draft?: boolean;
-  readonly base?: { readonly ref?: string; readonly repo?: { readonly full_name?: string } };
+  readonly base?: { readonly ref?: string };
   /** Whether it merges into its base; `null` while GitHub has not worked it out, which a fresh push often is not. */
   readonly mergeable?: boolean | null;
   /** `clean`, `dirty` (conflicts), `blocked`, `behind`, `unstable`, `unknown`. */
@@ -272,28 +271,6 @@ type GithubLogins = {
   readonly bot: string;
   /** The one other user whose actions are reported. Anyone else's text could be a prompt injection. */
   readonly trusted: string;
-};
-
-/**
- * An event when the PR's head conflicts with its base, so a rebase is done before a merge is attempted. GitHub reports
- * `mergeable: null` until it has computed the result, which a fresh push commonly is; then nothing is reported, and a
- * failed merge says so later.
- */
-const conflictEvent = (
-  pull: Pull,
-  pr: { number: number; title?: string; branch?: string },
-  time: string,
-  event: (
-    id: string,
-    name: string,
-    time: string,
-    pr: { number: number; title?: string; branch?: string },
-    data: Record<string, unknown>,
-  ) => WinstonEvent,
-): WinstonEvent[] => {
-  if (pull.mergeable !== false) return [];
-  const id = `conflict:${pull.number}:${pull.head.sha ?? ""}`;
-  return [event(id, "conflict", time, pr, { state: pull.mergeable_state ?? "dirty", base: pull.base?.ref ?? null })];
 };
 
 /** The branch a ref points at, `main` for `refs/heads/main`; undefined for tags. */

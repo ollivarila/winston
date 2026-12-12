@@ -15,7 +15,8 @@ export type ChannelMessage = Pick<APIMessage, "id" | "channel_id" | "timestamp" 
 
 /** The channel as the receiver sees it; Discord, or a fake in tests. */
 export type ChannelFeed = {
-  readonly fetch: FetchMessages;
+  /** Reads the channel: the newest messages, or with `after` the ones that directly follow that id, in any order. */
+  readonly fetch: (query: { after?: string; limit: number }) => Promise<readonly ChannelMessage[]>;
   /** Calls `listener` when there may be new messages: one was posted, or the connection is back after a gap. */
   subscribe(listener: () => void): void;
 };
@@ -139,9 +140,6 @@ export const startDiscordReceiver = (
     },
   };
 };
-
-/** Reads the channel: the newest messages, or with `after` the ones that directly follow that id, in any order. */
-type FetchMessages = (query: { after?: string; limit: number }) => Promise<readonly ChannelMessage[]>;
 
 const toEvent = (message: ChannelMessage): WinstonEvent => ({
   id: message.id,

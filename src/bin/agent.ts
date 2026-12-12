@@ -11,7 +11,7 @@ import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
-import { connectMcp, defaultMcpServers, loadMcpConfig } from "../features/mcp/mcp.ts";
+import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
@@ -28,7 +28,7 @@ const config = loadConfig();
 // Disposed in reverse order on exit, or if a later step fails.
 await using toolEnv = openToolEnv(config.sandbox);
 const registry = createRegistry();
-await using _mcp = await connectMcp(loadMcpConfig(defaultMcpServers()), (extension) => registry.install(extension));
+await using _mcp = await connectMcp(defaultMcpServers(), (extension) => registry.install(extension));
 await using discord = await connectDiscord(config.discord);
 const github = new Github(config.github);
 const cronJobs = await openCronJobs(cronJobsPath(config.dataDir));

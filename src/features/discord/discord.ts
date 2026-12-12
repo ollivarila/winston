@@ -12,7 +12,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { log } from "../../shared/log.ts";
 import type { DiscordConfig } from "./config.ts";
-import { clientSink, createPresencePublisher, describeCall, presenceFor, type PresencePublisher } from "./presence.ts";
+import { createPresencePublisher, presenceFor, type PresencePublisher } from "./presence.ts";
 
 export type Discord = AsyncDisposable & {
   readonly client: Client;
@@ -32,7 +32,7 @@ export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promi
       resolve();
     }),
   );
-  const presence = createPresencePublisher(clientSink(client));
+  const presence = createPresencePublisher((data) => client.user?.setPresence(data));
   await client.login(token);
   return {
     client,
@@ -98,7 +98,8 @@ export const createDiscordExtension = ({ client, channelId }: Pick<Discord, "cli
  */
 export const createPresenceExtension = (
   { ready, presence }: Pick<Discord, "ready" | "presence">,
-  { idle, showDetail = false }: PresenceOptions = {},
+  /** `idle` is shown while nothing is running. Without it the bot just shows as online. */
+  { idle }: { readonly idle?: string } = {},
 ): Extension => {
   const requests = new Set<AbortSignal>();
   // By call id: hooks run again on every wake of a parked call, and calls finish out of order.
@@ -136,7 +137,7 @@ export const createPresenceExtension = (
       }),
       hook(ToolTask, {
         beforeTool: (call) => {
-          tools.set(call.id, describeCall(call.name, call.arguments, showDetail));
+          tools.set(call.id, call.name);
           show();
           return undefined;
         },
@@ -148,12 +149,4 @@ export const createPresenceExtension = (
       }),
     ],
   });
-};
-
-/** What the status shows while the agent works; see `createPresenceExtension`. */
-type PresenceOptions = {
-  /** Shown while nothing is running. Without it the bot just shows as online. */
-  readonly idle?: string;
-  /** Show the tool's command or path next to its name. */
-  readonly showDetail?: boolean;
 };

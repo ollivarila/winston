@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PresenceData } from "discord.js";
-import { createPresencePublisher, describeCall, presenceFor } from "./presence.ts";
+import { createPresencePublisher, presenceFor } from "./presence.ts";
 
 const thinking = presenceFor("online", "Thinking…");
 const bash = presenceFor("online", "bash");
@@ -11,25 +11,22 @@ const settle = async () => {
   for (let i = 0; i < 50; i += 1) await Promise.resolve();
 };
 
-/** A sink that records every update, with an injected clock and a wait that advances it. */
+/** A publisher whose updates are recorded, with an injected clock and a wait that advances it. */
 const harness = () => {
   let clock = 0;
   const sent: PresenceData[] = [];
   const waits: number[] = [];
-  const publisher = createPresencePublisher(
-    { setActivity: (data) => void sent.push(data) },
-    {
-      now: () => clock,
-      wait: async (ms) => {
-        waits.push(ms);
-        clock += ms;
-        await Promise.resolve();
-      },
-      onError: (error) => {
-        throw error;
-      },
+  const publisher = createPresencePublisher((data) => void sent.push(data), {
+    now: () => clock,
+    wait: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+      await Promise.resolve();
     },
-  );
+    onError: (error) => {
+      throw error;
+    },
+  });
   return { publisher, sent, waits, advance: (ms: number) => (clock += ms) };
 };
 
@@ -84,23 +81,6 @@ describe("createPresencePublisher", () => {
     publisher.show(thinking);
     await settle();
     expect(sent).toEqual([]);
-  });
-});
-
-describe("describeCall", () => {
-  it("shows only the tool name without detail", () => {
-    expect(describeCall("bash", { command: "pnpm test" }, false)).toBe("bash");
-  });
-
-  it("prefers the command, on one line, clipped", () => {
-    expect(describeCall("bash", { command: "pnpm\n  test" }, true)).toBe("bash pnpm test");
-    const long = describeCall("bash", { command: "x".repeat(200) }, true);
-    expect(long).toBe(`bash ${"x".repeat(47)}…`);
-  });
-
-  it("falls back to the tool name when there is nothing to show", () => {
-    expect(describeCall("read", { unrelated: "value" }, true)).toBe("read");
-    expect(describeCall("read", undefined, true)).toBe("read");
   });
 });
 
