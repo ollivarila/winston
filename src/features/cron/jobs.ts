@@ -25,9 +25,23 @@ export type CronJobs = {
 
 const ONCE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
+/** Read once: the process's time zone, so schedules are interpreted in it rather than in croner's default. */
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * Minute hour day-of-month month day-of-week, as croner reads it without a mode: its fifth field is the second
+ * one. "5-part" would shift every field one place to the right instead, making the fifth field the day of the
+ * month and losing the day of the week.
+ */
+const pattern = (schedule: string) => {
+  const fields = schedule.trim().split(/\s+/);
+  // Croner counts from the second field: six non-star fields are a six-part pattern, which they are not.
+  return fields.length === 6 && fields.every((field) => field !== "*") ? `${schedule} *` : schedule;
+};
+
 /** The first run after `after`, in the process's time zone; undefined if there is none. Throws on an invalid schedule. */
 export const nextRun = (schedule: string, after: Date): Date | undefined => {
-  if (!ONCE.test(schedule)) return new Cron(schedule, { mode: "5-part" }).nextRun(after) ?? undefined;
+  if (!ONCE.test(schedule)) return new Cron(pattern(schedule), { timezone }).nextRun(after) ?? undefined;
   const at = new Date(schedule);
   if (Number.isNaN(at.getTime())) throw new Error(`Invalid date: ${schedule}`);
   return at > after ? at : undefined;
