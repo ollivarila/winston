@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/bin/agent.ts",
     "start:discord": "node --env-file-if-exists=.env src/bin/discord-publisher.ts",
-    "start:github": "node --env-file-if-exists=.env src/bin/github-publisher.ts",
+    "start:webhook": "node --env-file-if-exists=.env src/bin/webhook-publisher.ts",
     "dev": "node --env-file-if-exists=.env --watch src/bin/agent.ts",
     "typecheck": "tsc",
     "lint": "oxlint",

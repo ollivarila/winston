@@ -15,8 +15,8 @@ could send Winston an event, and a crashing publisher took the agent with it.
 
 ### Each publisher runs in its own process
 
-One service per event source, GitHub and Discord, from the same repo and
-release. Each watches its source and sends events to the agent. If Discord is
+One service for Discord and one for webhooks ([ADR 0003](0003-webhooks.md)),
+from the same repo and release. Each sends events to the agent. If Discord is
 unreachable, GitHub events still arrive.
 
 ### Discord: one connection per process
@@ -48,15 +48,16 @@ permissions keep Winston's own shell from sending events.
 
 ### Retrying is the publisher's job
 
-The socket stores nothing. While the agent restarts, a publisher waits up to
-30 s for it to listen, then reports a failure. Resending is safe: the agent
+The socket stores nothing. While the agent restarts, a publisher waits for
+it to listen, then reports a failure: after 30 s, or 8 s for webhooks, as GitHub
+gives up after 10 s. Resending is safe: the agent
 drops a `source` and `id` it already has.
 
 ## Alternatives considered
 
 - **JSON lines over the socket** — needs its own replies, matching of replies
   to events, and error codes. HTTP has all three.
-- **TCP port** — needs authentication. Can be added for webhooks later.
+- **TCP port** — needs authentication.
 - **Message broker** — durable, but one more service to run for a few events a
   minute.
 - **Polling Discord** — one connection less, but slower, and it asks even when

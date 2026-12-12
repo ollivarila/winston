@@ -5,7 +5,8 @@
 **Owner:** Olli Varila
 
 **PRD:** none yet · **Related:** [ADR 0001: Tool isolation](../adr/0001-tool-isolation.md) ·
-[ADR 0002: Event socket](../adr/0002-event-socket.md)
+[ADR 0002: Event socket](../adr/0002-event-socket.md) ·
+[ADR 0003: Webhooks](../adr/0003-webhooks.md)
 
 ## Overview
 
@@ -35,10 +36,9 @@ deployed automatically once Olli merges it.
   useless within the hour.
 - **No custom GitHub tools** — Winston uses `git` and `gh` through his
   existing bash tool.
-- **Polling producer** — GitHub events come from a poller in the publisher
-  process ([ADR 0002](../adr/0002-event-socket.md)), which runs as the harness
-  user and reads the same key. Webhooks will later come via sampo with the same event shapes; they are out
-  of scope here.
+- **Webhooks** — GitHub events come from webhooks, forwarded by sampo to a
+  publisher process ([ADR 0003](../adr/0003-webhooks.md)), which runs as the
+  harness user and reads the same key.
 - **CI is the checker** — the sandbox has no dev toolchains, so each repo's CI
   checks its PRs.
 - **Human gate** — branch protection on the default branch, per repo. For
@@ -55,11 +55,13 @@ Installed with "only select repositories", on the repos Winston may work on.
 | Checks          | read   |
 | Commit statuses | read   |
 | Metadata        | read   |
+| Issues          | read   |
 
+Issues is only there because GitHub requires it for webhooks about PR comments.
 Nothing else: no workflows, no administration.
 
-Config comes from the harness's env. The feature is off unless the App id and
-trusted login are set:
+Config comes from the harness's env. The App id, trusted login and webhook secret
+are required:
 
 - **`GITHUB_APP_ID`** — the App id.
 - **`GITHUB_APP_PRIVATE_KEY`** — path to the PEM, mode 600, owned by the
@@ -68,8 +70,7 @@ trusted login are set:
   events.
 - **`GITHUB_INSTALLATION_ID`** — optional. Only needed if the App has more than
   one installation; otherwise the only one is used.
-- **`GITHUB_POLL_REPOS`** — optional, comma-separated `owner/name`s. Limits the
-  poller to these repos; unset, it polls every repo of the installation.
+- **`GITHUB_WEBHOOK_SECRET`** — the secret set in the App's webhook settings.
 
 Separately, **`WINSTON_SOURCE_REPO`** (`owner/name`) tells Winston's persona
 where his own source lives. It is not special to the GitHub integration.
@@ -84,7 +85,7 @@ an installation token. One token covers every repo of the installation.
   GitHub HTTPS, set through git's env config. So `git push` and `gh pr create`
   work with no auth files in the sandbox. The prompt says never to print it.
 - **Refresh** — the token is cached in harness memory and minted again when it
-  is within 5 min of expiry. The poller (section 4) mints its own.
+  is within 5 min of expiry.
 - **Mint fails** — the command runs anyway, unauthenticated, and the failure
   is logged.
 - **Dev mode** — the same, for in-process commands.
@@ -110,36 +111,30 @@ GitHub must be allowed through.
 
 ## 4. Events
 
-A poller in the GitHub publisher process runs every 60 s over `GITHUB_POLL_REPOS`, or every
-repo of the installation (that list is refreshed every 10 min). In each repo it
-only looks at open PRs opened by the App, plus PRs it saw open on the previous
-tick, so it also notices them closing. A repo whose poll fails is logged and
-skipped; the others go on.
+GitHub sends a webhook for new PR comments, submitted reviews, review comments,
+finished check suites and closed PRs. The webhook publisher turns each one into
+an event ([ADR 0003](../adr/0003-webhooks.md)). Only PRs opened
+by the App are reported. Checks are instead filtered by who started them: the App
+or `GITHUB_TRUSTED_LOGIN`.
 
-| Type                       | When                                                      | `id`                         |
-| -------------------------- | --------------------------------------------------------- | ---------------------------- |
-| `github.pr.comment`        | New issue comment on the PR                               | `<repo>:comment:<id>`        |
-| `github.pr.review`         | Review submitted (approved, changes requested, commented) | `<repo>:review:<id>`         |
-| `github.pr.review_comment` | New inline review comment                                 | `<repo>:review_comment:<id>` |
-| `github.pr.checks`         | Every check on the head commit has completed              | `<repo>:checks:<sha>`        |
-| `github.pr.closed`         | PR closed; `data.merged` says whether it was merged       | `<repo>:closed:<pr>`         |
+| Type                       | When                                                      | `id`                                |
+| -------------------------- | --------------------------------------------------------- | ----------------------------------- |
+| `github.pr.comment`        | New issue comment on the PR                               | `<repo>:comment:<id>`               |
+| `github.pr.review`         | Review submitted (approved, changes requested, commented) | `<repo>:review:<id>`                |
+| `github.pr.review_comment` | New inline review comment                                 | `<repo>:review_comment:<id>`        |
+| `github.pr.checks`         | A check suite completed, e.g. one CI workflow             | `<repo>:checks:<suite>:<pr>:<time>` |
+| `github.pr.closed`         | PR closed; `data.merged` says whether it was merged       | `<repo>:closed:<pr>`                |
 
 - **`source`** — `github`.
-- **`data`** — the PR's repo, number, title and branch, plus the item: author, body,
-  and file and line for inline comments. For checks it is each check's name
-  and conclusion, and the failing logs' URLs.
+- **`data`** — the PR's repo, number and URL, its title and branch when GitHub
+  sends them, plus the item: author, body, and file and line for inline
+  comments. For checks it is the commit and the conclusion; Winston looks up
+  details with `gh`.
 - **Trust** — comments and reviews are only emitted when written by
   `GITHUB_TRUSTED_LOGIN`. In public repos anyone can comment, so anyone else's
   text is a prompt-injection path and is dropped. The App's own comments are dropped too.
-- **Dedupe** — events are derived statelessly from each PR's current state, with
-  stable ids. The poller skips ids it already published (kept in memory, added
-  only after `publish` resolves). After a restart it republishes everything and
-  the router drops ids it already admitted.
-- **Agent down** — an event that could not be published is tried again on the
-  next tick, also when its PR has closed since. A PR closed while the publisher
-  process is down gets no closed event.
-- **Rate limit** — one call per repo plus a few per PR each tick, well under
-  the App's 5000 req/h for a handful of repos.
+- **Dedupe** — ids are made from GitHub's ids, so a webhook that is delivered
+  twice gives the same event, and the router drops it.
 
 ## 5. Per-repo setup
 
@@ -189,27 +184,26 @@ For winston itself:
 
 ## 7. Error handling
 
-- **Token mint fails** — logged. Tool commands run without a token, and the
-  poller skips the tick. Both try to mint again on next use.
+- **Token mint fails** — logged. Tool commands run without a token, and the next
+  one tries to mint again.
 - **Push or `gh` fails** — Winston sees the error in his bash output.
   - Rejected for workflow files: he drops that change and tells Olli on
     Discord.
   - Not a fast-forward: he fetches and rebases.
   - Auth expired: he retries after the next refresh.
-- **Rate limited** — the poller sleeps until the reset time.
-- **Poll or publish fails** — logged. The event is not marked published, so it
-  comes again on the next tick.
+- **Publishing fails** — logged and answered with 503, which GitHub shows as a
+  failed delivery. A restarting agent is waited for, up to 8 s.
+- **Wrong webhook signature** — answered with 401 and ignored.
 
 ## 8. Testing
 
 Classical style, and only the tricky logic:
 
-- **Event derivation** — given a PR's API state, the right events come out with
-  stable ids. This is a pure function.
+- **Event conversion** — given a webhook payload, the right event comes out with a
+  stable id. This is a pure function.
 - **Trust filter** — untrusted and self-authored comments and reviews are
   dropped.
-- **Checks aggregation** — no event until every check has completed, then
-  exactly one per head SHA, and a new SHA after a push reports again.
+- **Webhooks** — only correctly signed ones are accepted.
 - **Token cache** — reused before the refresh margin, re-minted after it.
 
 Not tested: GitHub HTTP calls, JWT signing and the env injection. They get
@@ -221,11 +215,10 @@ exercised by hand against real repos.
    Discord requests?
 2. Should Winston hear about his own deploys, or should they stay fully out of
    his view?
-3. Should the poll interval back off when no PRs are open?
-4. More than one installation (Olli's account plus orgs): one token per
+3. More than one installation (Olli's account plus orgs): one token per
    installation, picked per repo by the credential helper.
 
 ## Non-goals (from PRD)
 
-Webhooks (via sampo later), auto-merge, more than one App
+Auto-merge, more than one App
 installation, and custom GitHub tools for the agent.

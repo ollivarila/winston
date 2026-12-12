@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { type GithubPayload, toEvents } from "./adapter.ts";
+
+const bot = { login: "winston[bot]" };
+const owner = { login: "owner" };
+const stranger = { login: "stranger" };
+const logins = { bot: bot.login, trusted: owner.login };
+const at = "2026-12-12T10:00:00Z";
+
+const repository = { full_name: "o/r" };
+const pull_request = { number: 7, title: "Add thing", user: bot, head: { ref: "feat/thing" } };
+const issue = { number: 7, title: "Add thing", user: bot, pull_request: {} };
+const comment = { id: 1, user: owner, body: "rename", created_at: at };
+const review = { id: 2, user: owner, body: null, state: "CHANGES_REQUESTED", submitted_at: at };
+const pr = { repo: "o/r", number: 7, title: "Add thing", url: "https://github.com/o/r/pull/7" };
+
+const convert = (type: string, payload: GithubPayload) => toEvents(type, { repository, ...payload }, logins);
+
+describe("toEvents", () => {
+  it("reports a comment on a PR", () => {
+    expect(convert("issue_comment", { action: "created", issue, comment })).toEqual([
+      {
+        id: "o/r:comment:1",
+        source: "github",
+        type: "github.pr.comment",
+        time: at,
+        data: { pr, author: "owner", body: "rename" },
+      },
+    ]);
+  });
+
+  it("reports a review and its inline comments", () => {
+    const [submitted] = convert("pull_request_review", { action: "submitted", pull_request, review });
+    expect(submitted).toMatchObject({
+      id: "o/r:review:2",
+      type: "github.pr.review",
+      data: { pr: { ...pr, branch: "feat/thing" }, state: "changes_requested", body: "" },
+    });
+    const inline = { ...comment, path: "src/a.ts", line: 3 };
+    const [commented] = convert("pull_request_review_comment", { action: "created", pull_request, comment: inline });
+    expect(commented).toMatchObject({
+      id: "o/r:review_comment:1",
+      type: "github.pr.review_comment",
+      data: { body: "rename", path: "src/a.ts", line: 3, inReplyTo: null },
+    });
+  });
+
+  it("reports closing and whether it was a merge", () => {
+    const closed = { ...pull_request, merged: true, closed_at: at };
+    const [event] = convert("pull_request", { action: "closed", pull_request: closed });
+    expect(event).toMatchObject({ id: "o/r:closed:7", type: "github.pr.closed", time: at, data: { merged: true } });
+  });
+
+  it("reports checks started by Winston or the trusted login", () => {
+    const suite = { id: 3, head_sha: "abc", conclusion: "success", updated_at: at, pull_requests: [pull_request] };
+    const reported = (sender: { login: string }) =>
+      convert("check_suite", { action: "completed", sender, check_suite: suite }).length;
+    expect([bot, owner, stranger].map(reported)).toEqual([1, 1, 0]);
+  });
+
+  it("reports finished checks, and again when they are rerun", () => {
+    const suite = { id: 3, head_sha: "abc", conclusion: "failure", pull_requests: [pull_request] };
+    const finish = (updated_at: string) =>
+      convert("check_suite", { action: "completed", sender: bot, check_suite: { ...suite, updated_at } })[0];
+    const first = finish(at);
+    expect(first).toMatchObject({ type: "github.pr.checks", data: { sha: "abc", conclusion: "failure" } });
+    expect(finish(at)?.id).toBe(first?.id);
+    expect(finish("2026-12-12T11:00:00Z")?.id).not.toBe(first?.id);
+  });
+
+  it("drops what others write, and Winston's own comments", () => {
+    for (const user of [stranger, bot]) {
+      const theirs = { ...comment, user };
+      expect(convert("issue_comment", { action: "created", issue, comment: theirs })).toEqual([]);
+      expect(convert("pull_request_review_comment", { action: "created", pull_request, comment: theirs })).toEqual([]);
+      const theirReview = { ...review, user };
+      expect(convert("pull_request_review", { action: "submitted", pull_request, review: theirReview })).toEqual([]);
+    }
+  });
+
+  it("drops other people's PRs, plain issues and other events", () => {
+    const foreign = { ...pull_request, user: owner };
+    expect(convert("pull_request", { action: "closed", pull_request: foreign })).toEqual([]);
+    expect(convert("pull_request_review", { action: "submitted", pull_request: foreign, review })).toEqual([]);
+    expect(convert("issue_comment", { action: "created", issue: { ...issue, user: owner }, comment })).toEqual([]);
+    const plain = { number: 7, title: "Bug", user: bot };
+    expect(convert("issue_comment", { action: "created", issue: plain, comment })).toEqual([]);
+    expect(convert("issue_comment", { action: "edited", issue, comment })).toEqual([]);
+    expect(convert("pull_request", { action: "synchronize", pull_request })).toEqual([]);
+    expect(convert("ping", {})).toEqual([]);
+  });
+});

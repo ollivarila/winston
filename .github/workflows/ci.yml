@@ -98,7 +98,9 @@ jobs:
         run: |
           scp deploy/winston.service deploy/winston-publisher@.service home:.config/systemd/user/
           ssh home "ln -sfn ~/winston/releases/$RELEASE ~/winston/current.tmp && mv -T ~/winston/current.tmp ~/winston/current"
-          UNITS="winston winston-publisher@discord winston-publisher@github"
+          UNITS="winston winston-publisher@discord winston-publisher@webhook"
+          # GitHub polling is gone; drop this line once deployed.
+          ssh home "export XDG_RUNTIME_DIR=/run/user/\$(id -u) && systemctl --user disable --now winston-publisher@github || true"
           ssh home "export XDG_RUNTIME_DIR=/run/user/\$(id -u) && systemctl --user daemon-reload && systemctl --user enable $UNITS && systemctl --user restart $UNITS"
           # Keep the 5 newest releases.
           ssh home 'cd ~/winston/releases && ls -1t | tail -n +6 | xargs -r rm -rf'

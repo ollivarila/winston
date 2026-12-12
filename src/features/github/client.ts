@@ -36,21 +36,7 @@ const API = "https://api.github.com";
 
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
-export class GithubError extends Error {
-  readonly status: number;
-  /** Epoch ms when the rate limit resets, when the response was rate limited. */
-  readonly rateLimitResetAt: number | undefined;
-
-  constructor(message: string, response: Response) {
-    super(message);
-    this.status = response.status;
-    const reset = response.headers.get("x-ratelimit-reset");
-    const limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0";
-    this.rateLimitResetAt = limited && reset ? Number(reset) * 1000 : undefined;
-  }
-}
-
-/** Minimal REST client authenticated as the App's installation; its token covers every repo the installation has. */
+/** Who the App is, and tokens for its installation, which cover every repo the installation has. */
 export class Github {
   private readonly config: GithubAuth;
   readonly tokens: TokenCache;
@@ -70,17 +56,6 @@ export class Github {
       this.cachedBotLogin = `${app.slug}[bot]`;
     }
     return this.cachedBotLogin;
-  }
-
-  /** GET an API path as the installation. */
-  async get<T>(path: string): Promise<T> {
-    return (await this.request(path, `Bearer ${await this.tokens.get()}`)) as T;
-  }
-
-  /** `owner/name` of every repo the installation can access. */
-  async installationRepos(): Promise<string[]> {
-    const page = await this.get<{ repositories: { full_name: string }[] }>(`/installation/repositories?per_page=100`);
-    return page.repositories.map((repo) => repo.full_name);
   }
 
   private async mintInstallationToken(): Promise<Token> {
@@ -123,7 +98,7 @@ export class Github {
       },
     });
     if (!response.ok) {
-      throw new GithubError(`${method} ${path}: ${response.status} ${await response.text()}`, response);
+      throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
     }
     return response.json();
   }

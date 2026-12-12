@@ -11,7 +11,7 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, keep 
 
 ## Commands
 
-- `pnpm start` / `pnpm dev` (agent daemon), `pnpm start:discord` / `pnpm start:github` (event publishers, one process each, writing to the agent's socket)
+- `pnpm start` / `pnpm dev` (agent daemon), `pnpm start:discord` / `pnpm start:webhook` (event publishers, one process each, writing to the agent's socket)
 - `pnpm typecheck`, `pnpm lint` (oxlint), `pnpm format` (oxfmt), `pnpm test` (vitest)
 
 ## Conventions
