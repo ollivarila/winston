@@ -17,6 +17,8 @@ import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
 import { SubagentExtension } from "../features/subagent/extension.ts";
+import { createExa } from "../features/web/exa.ts";
+import { createWebExtension } from "../features/web/extension.ts";
 import { log } from "../shared/log.ts";
 import { untilStopped } from "../shared/until-stopped.ts";
 
@@ -43,6 +45,7 @@ await using winston = await startWinston(
       createPresenceExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
       createMemoryExtension(memories),
+      createWebExtension(createExa(config.exaApiKey)),
     ],
     // Only the root conversation talks to people, schedules work and starts subagents.
     rootExtensions: [createDiscordExtension(discord), createCronExtension(cronJobs), SubagentExtension],

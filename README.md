@@ -102,6 +102,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_WORKSPACE`      | required (agent cwd, path on the sandbox)                 |
 | `WINSTON_MODEL`          | `deepseek/deepseek-v4.1-flash-1017`                       |
 | `TZ`                     | process time zone `Intl` reports; cron uses it            |
+| `EXA_API_KEY`            | unset; web search works without it, at a low rate limit   |
 | `DISCORD_BOT_TOKEN`      | required                                                  |
 | `DISCORD_CHANNEL_ID`     | required                                                  |
 | `GITHUB_APP_ID`          | required                                                  |
@@ -131,6 +132,10 @@ Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me on 2
 ## Memory
 
 Ask Winston to remember something, or to forget it; he also saves lasting facts on his own. He keeps them in `$WINSTON_DATA_DIR/memory.json`; stop the agent before editing it by hand. See [ADR 0005](docs/adr/0005-memory.md).
+
+## Web
+
+Winston searches the web with `web_search` and reads pages with `web_read`. Both use [Exa](https://exa.ai), which also works without a key, at a low rate limit; set `EXA_API_KEY` to use your own account's quota instead.
 
 ## Webhooks
 
