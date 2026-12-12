@@ -217,6 +217,13 @@ describe("pushEvent", () => {
     expect(pushEvent({ ...pushed, ref: "refs/tags/v1" })).toEqual([]);
   });
 
+  it("times a first push by its head commit, and keeps a time when GitHub lists no commits", () => {
+    const first = { ...pushed, before: "0".repeat(40), commits: [], head_commit: pushed.commits[0] };
+    expect(pushEvent(first)[0]).toMatchObject({ time: at, data: { commits: [{ id: "bbb", time: at }] } });
+    const truncated = { ...pushed, commits: [], head_commit: null };
+    expect(pushEvent(truncated)[0]?.time).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
   it("keeps a forced push to the same position apart", () => {
     const [event] = pushEvent({ ...pushed, before: "ccc" });
     expect(event?.id).toBe("o/r:push:ccc:bbb");

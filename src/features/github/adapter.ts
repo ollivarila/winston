@@ -27,7 +27,12 @@ export type GithubPayload = {
   readonly ref?: string;
   readonly before?: string;
   readonly after?: string;
+  /**
+   * Present on a push, empty when GitHub truncates it. `head_commit` is there even then, and is what to time a push of
+   * no commits by; a branch's first push has no commits and 40 zeros as `before`.
+   */
   readonly commits?: readonly { readonly id: string; readonly message: string; readonly timestamp: string }[];
+  readonly head_commit?: { readonly id?: string; readonly message?: string; readonly timestamp?: string } | null;
   readonly review?: {
     readonly id: number;
     readonly user: User;
@@ -214,29 +219,34 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
  * report `commits` as given, which GitHub caps.
  */
 export const pushEvent = (
-  payload: Pick<GithubPayload, "repository" | "ref" | "before" | "after" | "commits" | "sender">,
+  payload: Pick<GithubPayload, "repository" | "ref" | "before" | "after" | "commits" | "head_commit" | "sender">,
 ): WinstonEvent[] => {
   const repo = payload.repository?.full_name;
   const ref = payload.ref ?? "";
   const branch = branchOf(ref);
   if (!repo || !branch) return [];
   const after = payload.after ?? "";
+  // A push that GitHub lists no commits for (its first page empty, or a truncated payload) still has a head.
+  const head = payload.head_commit ?? undefined;
+  const commits = payload.commits?.length ? payload.commits : head ? [head] : [];
+  const time = commits.at(-1)?.timestamp ?? new Date().toISOString();
   return [
     {
       // `before`+`after` identify the push; a forced push to the same position is still a different history.
       id: `${repo}:push:${payload.before ?? ""}:${after}`,
       source: "github",
       type: "github.push",
-      time: payload.commits?.at(-1)?.timestamp ?? "",
+      // The event schema needs a time; a payload without one is still good news for the branch.
+      time,
       data: {
         repo,
         branch,
         before: payload.before ?? null,
         after,
-        commits: (payload.commits ?? []).map(({ id, message, timestamp }) => ({
-          id,
-          message: message.split("\n")[0] ?? "",
-          time: timestamp,
+        commits: commits.map(({ id, message, timestamp }) => ({
+          id: id ?? "",
+          message: message?.split("\n")[0] ?? "",
+          time: timestamp ?? "",
         })),
         author: payload.sender?.login ?? null,
       },
