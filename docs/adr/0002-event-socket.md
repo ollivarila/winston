@@ -67,6 +67,7 @@ drops a `source` and `id` it already has.
 - **Three services to deploy** — every deploy restarts all of them.
 - **Two holders of the GitHub App key** — same user, same file.
 - **Status with two connections** — Discord allows them but does not document
-  whose status is shown. To check on the live bot.
+  whose status is shown. Confirmed on the live bot: with the publisher
+  invisible, the agent's status shows.
 - **The bot needs Read Message History** — without it Discord returns no
   messages, and no error.
