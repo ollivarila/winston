@@ -51,15 +51,52 @@ describe("toEvents", () => {
     expect(event).toMatchObject({ id: "o/r:closed:7", type: "github.pr.closed", time: at, data: { merged: true } });
   });
 
+  it("says which commit a merged PR became", () => {
+    const merged = { ...pull_request, merged: true, merged_at: at, merge_commit_sha: "def" };
+    const [event] = convert("pull_request", { action: "closed", pull_request: merged });
+    expect(event?.data).toMatchObject({ merged: true, mergedAt: at, mergeCommit: "def" });
+  });
+
   it("reports checks started by Winston or the trusted login", () => {
-    const suite = { id: 3, head_sha: "abc", conclusion: "success", updated_at: at, pull_requests: [pull_request] };
+    const suite = {
+      id: 3,
+      head_sha: "abc",
+      status: "completed",
+      conclusion: "success",
+      updated_at: at,
+      pull_requests: [pull_request],
+    };
     const reported = (sender: { login: string }) =>
       convert("check_suite", { action: "completed", sender, check_suite: suite }).length;
     expect([bot, owner, stranger].map(reported)).toEqual([1, 1, 0]);
   });
 
+  it("lists each check run and its result, and keeps skipped apart from passed", () => {
+    const suite = {
+      id: 3,
+      head_sha: "abc",
+      status: "completed",
+      conclusion: "success",
+      updated_at: at,
+      pull_requests: [pull_request],
+      check_runs: [
+        { name: "ci", status: "completed", conclusion: "success", html_url: "https://example.test/ci" },
+        { name: "deploy", status: "completed", conclusion: "skipped" },
+      ],
+    };
+    const [checks] = convert("check_suite", { action: "completed", sender: bot, check_suite: suite });
+    expect(checks?.data).toMatchObject({
+      sha: "abc",
+      conclusion: "success",
+      checks: [
+        { name: "ci", status: "completed", conclusion: "success", url: "https://example.test/ci" },
+        { name: "deploy", status: "completed", conclusion: "skipped", url: null },
+      ],
+    });
+  });
+
   it("reports finished checks, and again when they are rerun", () => {
-    const suite = { id: 3, head_sha: "abc", conclusion: "failure", pull_requests: [pull_request] };
+    const suite = { id: 3, head_sha: "abc", status: "completed", conclusion: "failure", pull_requests: [pull_request] };
     const finish = (updated_at: string) =>
       convert("check_suite", { action: "completed", sender: bot, check_suite: { ...suite, updated_at } })[0];
     const first = finish(at);
