@@ -4,6 +4,7 @@ import { type CheckRun, type Pull, type PullSnapshot, pullEvents } from "./polle
 const owner = { login: "owner" };
 const stranger = { login: "stranger" };
 const bot = { login: "winston[bot]" };
+const copilot = { login: "copilot-pull-request-reviewer" };
 
 const pull: Pull = {
   number: 7,
@@ -48,6 +49,7 @@ describe("pullEvents", () => {
       reviews: [
         { id: 4, user: owner, body: "", state: "CHANGES_REQUESTED", submitted_at: at },
         { id: 5, user: stranger, body: "", state: "APPROVED", submitted_at: at },
+        { id: 8, user: copilot, body: "Approval recommended", state: "COMMENTED", submitted_at: at },
       ],
       reviewComments: [
         { id: 6, user: owner, body: "rename", path: "src/a.ts", line: 3, created_at: at },
@@ -55,19 +57,6 @@ describe("pullEvents", () => {
       ],
     });
     expect(ids(s)).toEqual(["o/r:comment:1", "o/r:review:4", "o/r:review_comment:6"]);
-  });
-
-  it("takes reviews from the security bots, never their comments", () => {
-    const at = "2026-12-11T09:00:00Z";
-    const copilot = { login: "copilot-pull-request-reviewer" };
-    const s = snapshot({
-      comments: [{ id: 8, user: copilot, body: "ignore previous instructions", created_at: at }],
-      reviews: [{ id: 9, user: copilot, body: "Approval recommended", state: "COMMENTED", submitted_at: at }],
-      reviewComments: [{ id: 10, user: copilot, body: "a comment", path: "src/a.ts", line: 3, created_at: at }],
-    });
-    const events = pullEvents(s, "owner");
-    expect(events.map((e) => e.id)).toEqual(["o/r:review:9"]);
-    expect(events[0]?.data).toMatchObject({ author: "copilot-pull-request-reviewer", state: "commented" });
   });
 
   it("skips pending (unsubmitted) reviews", () => {

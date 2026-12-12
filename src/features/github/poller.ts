@@ -58,15 +58,8 @@ export type PullSnapshot = {
 };
 
 /**
- * Security bots whose reviews arrive without an author login. They are trusted by name because they are GitHub Apps the
- * repo owner enabled, not accounts a stranger can post as.
- */
-const SECURITY_BOT_LOGINS = new Set(["copilot-pull-request-reviewer", "github-code-scanning"]);
-
-/**
  * The events a PR's current state implies. Stateless: the same snapshot gives the same events with the same ids, so
- * callers skip ids they already published. Comments and reviews count only from `trustedLogin`, and reviews from the
- * security bots above; bots get no other events.
+ * callers skip ids they already published. Comments and reviews count only from `trustedLogin`; bot reviews stay out.
  */
 export const pullEvents = (
   { pull, comments, reviews, reviewComments, checkRuns }: PullSnapshot,
@@ -89,8 +82,7 @@ export const pullEvents = (
     events.push(event(`comment:${c.id}`, "github.pr.comment", c.created_at, { author: c.user.login, body: c.body }));
   }
   // PENDING reviews are drafts the author has not submitted.
-  const reviewers = (item: Review) => trusted(item.user) || SECURITY_BOT_LOGINS.has(item.user.login);
-  for (const r of reviews.filter((item) => reviewers(item) && item.state !== "PENDING")) {
+  for (const r of reviews.filter((item) => trusted(item.user) && item.state !== "PENDING")) {
     if (!r.submitted_at) continue;
     events.push(
       event(`review:${r.id}`, "github.pr.review", r.submitted_at, {
