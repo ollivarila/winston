@@ -56,17 +56,6 @@ him, like on a call.
   and can be asked in writing about what was said.
 - Links and code are posted in the text channel, not read out.
 
-## Timing
-
-Every voice turn logs one `voice.turn` line, so the time can be split between
-what it takes to hear someone and to answer them: `transcriptionMs` until the
-transcript goes to him, `modelMs` until he answers, `synthesisMs` until the
-answer is audio, `sendMs` until it has been said, and `totalMs` for all of it.
-`eventId` names the event the turn came in as, and `interrupted` says whether
-someone talked over the answer. A stage nobody saw is left out, and a turn he
-does not answer in three minutes is logged with the stages it got to. Nothing
-of what was said or heard is logged.
-
 ## Edge cases
 
 - **Messages from bots** — ignored.
