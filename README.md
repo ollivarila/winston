@@ -18,6 +18,7 @@ flowchart LR
         bus["Event bus<br/>(Unix socket)"]
         router[Event router]
         harness["Harness<br/>(root conversation)"]
+        cron[Cron scheduler]
       end
       db[(SQLite)]
     end
@@ -35,7 +36,9 @@ flowchart LR
   githubIn -->|webhooks| proxy --> webhookPub
   discordPub -->|event| bus
   webhookPub -->|event| bus
+  cron -->|event| bus
   bus --> router --> harness
+  harness -->|sets jobs| cron
   harness <--> db
   harness -->|inference| openrouter
   harness -->|tool calls| mcp
@@ -48,7 +51,7 @@ flowchart LR
 2. The router stores the event in the root conversation, and only then is it acknowledged. The work survives restarts from there.
 3. The harness calls the model and runs the tools it asks for. Winston answers through tools as well: a Discord message, a PR comment, a push.
 
-The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md).
+The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), [event socket](docs/adr/0002-event-socket.md), [webhooks](docs/adr/0003-webhooks.md), [cron jobs](docs/adr/0004-cron.md).
 
 ## Glossary
 
@@ -61,6 +64,7 @@ The reasons are in the ADRs: [tool isolation](docs/adr/0001-tool-isolation.md), 
 | Publisher         | A separate process that turns something outside into events, and retries while the agent is down         |
 | Event bus         | Takes events in over a Unix socket and passes them to the router. Stores nothing itself                  |
 | Event router      | Puts each event into the conversation once; a resent one (same `source` and `id`) is dropped             |
+| Cron job          | A task Winston scheduled for himself, repeating or once. Arrives as a `cron.due` event                   |
 | Webhook handler   | The part of the webhook publisher for one sender: checks the request is genuine and turns it into events |
 | Trusted login     | The GitHub user whose PR comments and reviews reach Winston. Those of others are ignored                 |
 | Sandbox           | The separate user that tools run as, over SSH. It cannot read the harness's secrets                      |
@@ -92,6 +96,7 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 | `WINSTON_SANDBOX_KEY`    | `$WINSTON_DATA_DIR/ssh/id_ed25519`                        |
 | `WINSTON_WORKSPACE`      | required (agent cwd, path on the sandbox)                 |
 | `WINSTON_MODEL`          | `deepseek/deepseek-v4.1-flash-1017`                       |
+| `TZ`                     | system time zone; cron schedules use it                   |
 | `DISCORD_BOT_TOKEN`      | required                                                  |
 | `DISCORD_CHANNEL_ID`     | required                                                  |
 | `GITHUB_APP_ID`          | required                                                  |
@@ -113,6 +118,10 @@ curl --unix-socket "$WINSTON_DATA_DIR/events.sock" http://localhost/events \
 ```
 
 202 means stored. An event with a `source` and `id` seen before is dropped.
+
+## Cron jobs
+
+Ask Winston, e.g. "every weekday at 8, summarize my open PRs" or "remind me at 17". He keeps the jobs in `$WINSTON_DATA_DIR/cron.json`; stop the agent before editing it by hand. Runs missed while the agent was down give one late event. See [ADR 0004](docs/adr/0004-cron.md).
 
 ## Webhooks
 

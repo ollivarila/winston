@@ -2,8 +2,12 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { loadConfig } from "../config.ts";
 import { startWinston } from "../features/agent/winston.ts";
+import { createCronExtension } from "../features/cron/extension.ts";
+import { cronJobsPath, openCronJobs } from "../features/cron/jobs.ts";
+import { startCronScheduler } from "../features/cron/scheduler.ts";
 import { connectDiscord, createDiscordExtension } from "../features/discord/discord.ts";
 import { eventSocketPath, openEventBus } from "../features/events/bus.ts";
+import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
@@ -22,6 +26,7 @@ const registry = createRegistry();
 await using _mcp = await connectMcp(loadMcpConfig(defaultMcpServers()), (extension) => registry.install(extension));
 await using discord = await connectDiscord(config.discord);
 const github = new Github(config.github);
+const cronJobs = await openCronJobs(cronJobsPath(config.dataDir));
 await using winston = await startWinston(
   {
     dataDir: config.dataDir,
@@ -33,14 +38,16 @@ await using winston = await startWinston(
       createObservabilityExtension(),
       createDiscordExtension(discord, { idle: "Waiting for an event" }),
       createGithubExtension(github.tokens, config.github.sourceRepo),
+      createCronExtension(cronJobs),
     ],
     onReport: logReport,
   },
   context,
 );
-// All events come in through the bus's socket; see the *-publisher.ts entry points.
+// All events, also those of cron jobs, come in through the bus's socket; see the *-publisher.ts entry points.
 await using bus = await openEventBus(eventSocketPath(config.dataDir));
 await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
+await using _cron = startCronScheduler(cronJobs, createEventPublisher(eventSocketPath(config.dataDir)));
 log.info("winston.up", { model: config.model });
 
 await untilStopped();
