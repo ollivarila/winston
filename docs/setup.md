@@ -11,6 +11,8 @@ One-time steps. Env vars are described in [.env.example](../.env.example).
 
 The bot needs the Message Content intent and the Read Message History permission. Without the permission Discord returns no messages, and no error.
 
+For voice, create a voice channel, set its id as `DISCORD_VOICE_CHANNEL_ID`, and give the bot View Channel, Connect and Speak there.
+
 ## Webhooks
 
 The webhook publisher should listen on an address that only the forwarding machine can reach. With Caddy there:

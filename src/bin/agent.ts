@@ -6,6 +6,9 @@ import { createCronExtension } from "../features/cron/extension.ts";
 import { cronJobsPath, openCronJobs } from "../features/cron/jobs.ts";
 import { startCronScheduler } from "../features/cron/scheduler.ts";
 import { connectDiscord, createDiscordExtension, createPresenceExtension } from "../features/discord/discord.ts";
+import { createSpeech } from "../features/discord/speech.ts";
+import { connectVoiceRoom } from "../features/discord/voice-room.ts";
+import { createVoiceExtension, startVoiceReceiver } from "../features/discord/voice.ts";
 import { eventSocketPath, openEventBus } from "../features/events/bus.ts";
 import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
@@ -31,6 +34,10 @@ await using toolEnv = openToolEnv(config.sandbox);
 const registry = createRegistry();
 await using _mcp = await connectMcp(defaultMcpServers(), (extension) => registry.install(extension));
 await using discord = await connectDiscord(config.discord);
+using voiceRoom = config.discord.voiceChannelId
+  ? await connectVoiceRoom(discord, config.discord.voiceChannelId)
+  : undefined;
+const speech = createSpeech(config.openrouterApiKey);
 const github = new Github(config.github);
 const cronJobs = await openCronJobs(cronJobsPath(config.dataDir));
 const memories = await openMemories(memoriesPath(config.dataDir));
@@ -51,6 +58,7 @@ await using winston = await startWinston(
     // Only the root conversation talks to people, schedules work and starts subagents.
     rootExtensions: [
       createDiscordExtension(discord),
+      ...(voiceRoom ? [createVoiceExtension(voiceRoom, speech)] : []),
       createCronExtension(cronJobs),
       createGrafanaExtension(),
       SubagentExtension,
@@ -62,6 +70,7 @@ await using winston = await startWinston(
 // All events, also those of cron jobs, come in through the bus's socket; see the *-publisher.ts entry points.
 await using bus = await openEventBus(eventSocketPath(config.dataDir));
 await using _router = startEventRouter({ bus, conversation: winston.root, storage: winston.storage }, context);
+if (voiceRoom) startVoiceReceiver(voiceRoom, speech, createEventPublisher(eventSocketPath(config.dataDir)));
 await using _cron = startCronScheduler(cronJobs, createEventPublisher(eventSocketPath(config.dataDir)));
 log.info("winston.up", { model: config.model });
 

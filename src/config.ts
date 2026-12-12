@@ -11,6 +11,8 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     sandbox: loadSandboxConfig(dataDir, env),
     discord: loadDiscordConfig(env),
     github: loadGithubConfig(dataDir, env),
+    // pi-ai reads it from the environment by itself; this is for speech.
+    openrouterApiKey: env.OPENROUTER_API_KEY ?? "",
     exaApiKey: env.EXA_API_KEY,
   };
 };
@@ -21,5 +23,6 @@ type Config = {
   readonly sandbox: SandboxConfig;
   readonly discord: DiscordConfig;
   readonly github: GithubConfig;
+  readonly openrouterApiKey: string;
   readonly exaApiKey: string | undefined;
 };

@@ -23,9 +23,9 @@ export type Discord = AsyncDisposable & {
   readonly presence: PresencePublisher;
 };
 
-/** Logs in, for sending and the status. Incoming messages go to the receiver, in the Discord publisher process. */
+/** Logs in, for sending, the status and voice. Incoming messages go to the receiver, in the Discord publisher process. */
 export const connectDiscord = async ({ token, channelId }: DiscordConfig): Promise<Discord> => {
-  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
   const ready = new Promise<void>((resolve) =>
     client.once(Events.ClientReady, (readyClient) => {
       log.info("discord.ready", { user: readyClient.user.tag });

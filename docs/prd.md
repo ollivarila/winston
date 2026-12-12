@@ -48,7 +48,8 @@ No plans to package as a product yet.
 
 ## What: roughly, what does it look like in the product?
 
-- **Chat** — Receive and send messages via a chat platform like Discord.
+- **Chat** — Receive and send messages via a chat platform like Discord, or talk
+  to him there.
 - **Background work** — long tasks go to subagents, so he stays free to answer.
 - **Scheduled jobs** — reminders and repeating work, asked for in plain words.
 - **Memory** — he learns and remembers things.
