@@ -9,7 +9,8 @@ type Pull = {
   readonly merged?: boolean;
   readonly draft?: boolean;
   readonly updated_at?: string;
-
+  readonly merged_at?: string | null;
+  readonly merge_commit_sha?: string | null;
   readonly closed_at?: string | null;
 };
 type Comment = { readonly id: number; readonly user: User; readonly body: string; readonly created_at: string };
@@ -45,6 +46,7 @@ export type GithubPayload = {
     readonly body: string | null;
     readonly state: string;
     readonly submitted_at: string;
+    readonly html_url?: string | null;
   };
   /** A review thread: the root comment and its replies, as the webhook and the GraphQL API shape them. */
   readonly thread?: {
@@ -64,9 +66,18 @@ export type GithubPayload = {
   readonly check_suite?: {
     readonly id: number;
     readonly head_sha: string;
+    readonly status: string;
     readonly conclusion: string | null;
     readonly updated_at: string;
     readonly pull_requests: readonly { readonly number: number; readonly head: { readonly ref: string } }[];
+    /** Present only on some deliveries; the per-check detail when it is, one event per suite otherwise. */
+    readonly check_runs?: readonly {
+      readonly name: string;
+      readonly status: string;
+      readonly conclusion: string | null;
+      readonly details_url?: string | null;
+      readonly html_url?: string | null;
+    }[];
   };
 };
 
@@ -115,7 +126,12 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
     }
     case "pull_request_review.submitted": {
       if (!pr || !review) return [];
-      const data = { author: review.user.login, state: review.state.toLowerCase(), body: review.body ?? "" };
+      const data = {
+        author: review.user.login,
+        state: review.state.toLowerCase(),
+        body: review.body ?? "",
+        url: review.html_url ?? null,
+      };
       return [event(`review:${review.id}`, "review", review.submitted_at, pr, data)];
     }
     case "pull_request_review_comment.created": {
@@ -133,10 +149,24 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
       // The payload does not say whose PR it is, only who pushed the commit or started the rerun.
       const startedBy = payload.sender?.login;
       if (!suite || (startedBy !== bot && startedBy !== trusted)) return [];
-      const { id, updated_at: time, head_sha: sha, conclusion } = suite;
+      const { id, updated_at: time, head_sha: sha, status, conclusion } = suite;
+      // A skipped check is not a pass: GitHub reports `skipped` for jobs a `needs` gate kept from running, such as
+      // deploy off `main`. `neutral` likewise says nothing about the change.
+      const checks = (suite.check_runs ?? []).map((run) => ({
+        name: run.name,
+        status: run.status,
+        conclusion: run.conclusion,
+        url: run.html_url ?? run.details_url ?? null,
+      }));
+      const data = {
+        sha,
+        status,
+        conclusion,
+        ...(checks.length > 0 ? { checks } : {}),
+      };
       // The time tells a rerun, which keeps the suite's id, from the first run.
       return suite.pull_requests.map(({ number, head }) =>
-        event(`checks:${id}:${number}:${time}`, "checks", time, { number, branch: head.ref }, { sha, conclusion }),
+        event(`checks:${id}:${number}:${time}`, "checks", time, { number, branch: head.ref }, data),
       );
     }
     case "pull_request.opened":
@@ -157,7 +187,13 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
     }
     case "pull_request.closed":
       if (!pull || !pr) return [];
-      return [event(`closed:${pull.number}`, "closed", pull.closed_at ?? "", pr, { merged: pull.merged ?? false })];
+      return [
+        event(`closed:${pull.number}`, "closed", pull.closed_at ?? "", pr, {
+          merged: pull.merged ?? false,
+          mergedAt: pull.merged_at ?? null,
+          mergeCommit: pull.merge_commit_sha ?? null,
+        }),
+      ];
     case "pull_request_review_thread.resolved":
     case "pull_request_review_thread.unresolved": {
       if (!pr) return [];
