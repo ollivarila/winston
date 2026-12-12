@@ -164,6 +164,34 @@ describe("pull request lifecycle", () => {
   });
 });
 
+describe("merge conflicts", () => {
+  const conflicting = {
+    ...pull_request,
+    head: { ref: "feat/thing", sha: "abc" },
+    mergeable: false,
+    mergeable_state: "dirty",
+  };
+
+  it("reports a conflict when GitHub says the PR does not merge", () => {
+    const events = convert("pull_request", { action: "synchronize", pull_request: conflicting });
+    expect(events.map((e) => e.id)).toContain("o/r:conflict:7:abc");
+    expect(events.find((e) => e.id.endsWith("conflict:7:abc"))?.data).toMatchObject({
+      pr: { ...pr, branch: "feat/thing" },
+      state: "dirty",
+    });
+  });
+
+  it("says nothing while GitHub has not worked it out, or when it merges", () => {
+    for (const mergeable of [null, true]) {
+      const events = convert("pull_request", {
+        action: "synchronize",
+        pull_request: { ...conflicting, mergeable },
+      });
+      expect(events.every((e) => !e.id.includes("conflict"))).toBe(true);
+    }
+  });
+});
+
 describe("pushEvent", () => {
   const pushed = {
     repository,

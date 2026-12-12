@@ -8,6 +8,11 @@ type Pull = {
   readonly head: { readonly ref: string; readonly sha?: string };
   readonly merged?: boolean;
   readonly draft?: boolean;
+  readonly base?: { readonly ref?: string; readonly repo?: { readonly full_name?: string } };
+  /** Whether it merges into its base; `null` while GitHub has not worked it out, which a fresh push often is not. */
+  readonly mergeable?: boolean | null;
+  /** `clean`, `dirty` (conflicts), `blocked`, `behind`, `unstable`, `unknown`. */
+  readonly mergeable_state?: string;
   readonly updated_at?: string;
   readonly merged_at?: string | null;
   readonly merge_commit_sha?: string | null;
@@ -183,7 +188,8 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
       const id = moved ? `${action}:${pull.number}:${pull.updated_at ?? ""}` : `opened:${pull.number}`;
       // The new head is what a review and CI then talk about, so it goes on the event that moved it.
       const data = action === "synchronize" ? { after: pull.head.sha ?? null } : { draft: pull.draft ?? false };
-      return [event(id, name, pull.updated_at ?? "", pr, data)];
+      const when = pull.updated_at ?? "";
+      return [event(id, name, when, pr, data), ...conflictEvent(pull, pr, when, event)];
     }
     case "pull_request.closed":
       if (!pull || !pr) return [];
@@ -220,6 +226,28 @@ export const toEvents = (type: string, payload: GithubPayload, { bot, trusted }:
     default:
       return [];
   }
+};
+
+/**
+ * An event when the PR's head conflicts with its base, so a rebase is done before a merge is attempted. GitHub reports
+ * `mergeable: null` until it has computed the result, which a fresh push commonly is; then nothing is reported, and a
+ * failed merge says so later.
+ */
+const conflictEvent = (
+  pull: Pull,
+  pr: { number: number; title?: string; branch?: string },
+  time: string,
+  event: (
+    id: string,
+    name: string,
+    time: string,
+    pr: { number: number; title?: string; branch?: string },
+    data: Record<string, unknown>,
+  ) => WinstonEvent,
+): WinstonEvent[] => {
+  if (pull.mergeable !== false) return [];
+  const id = `conflict:${pull.number}:${pull.head.sha ?? ""}`;
+  return [event(id, "conflict", time, pr, { state: pull.mergeable_state ?? "dirty", base: pull.base?.ref ?? null })];
 };
 
 /** Event names for the `pull_request` actions that report the PR's own life, in the event type's suffix. */
