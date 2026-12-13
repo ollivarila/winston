@@ -1954,6 +1954,22 @@
                     }
                   }
                 }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "D",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.deduplicated\"` | json duplicates | unwrap duplicates | __error__=\"\" [$__interval]))",
+                      "legendFormat": "repeats left out"
+                    }
+                  }
+                }
               }
             ],
             "transformations": [],
@@ -1991,7 +2007,7 @@
       "spec": {
         "id": 31,
         "title": "News let through by source",
-        "description": "Which sources the items sent to winston came from, from news.judged.",
+        "description": "Which sources the items that passed the filter came from, from news.judged. Repeats of a story are still in it.",
         "links": [],
         "data": {
           "kind": "QueryGroup",
@@ -2049,7 +2065,7 @@
       "spec": {
         "id": 32,
         "title": "News filter cost",
-        "description": "What the filter model cost, in dollars. Not part of the model cost panels.",
+        "description": "What the filter model cost, in dollars: judging items and finding repeats. Not part of the model cost panels.",
         "links": [],
         "data": {
           "kind": "QueryGroup",
@@ -2065,7 +2081,7 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.filter\"` | json costUsd | unwrap costUsd | __error__=\"\" [$__interval]))",
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |~ `\"event\":\"news.(filter|deduplicated)\"` | json costUsd | unwrap costUsd | __error__=\"\" [$__interval]))",
                       "legendFormat": "cost"
                     }
                   }

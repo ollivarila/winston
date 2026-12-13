@@ -105,6 +105,10 @@ records when it last answered.
   most relevant first, and at most 5 from one source. Nothing passed, no event.
 - He gets at most 3 events in any hour. What has to wait can go in later events
   while it is still news.
+- A story is sent once. Before an event is sent, the same small model compares each
+  item with the last 100 headlines he got in two days and with the rest of the
+  event. The same event in another source or language, with nothing major new, is
+  left out for good. The most relevant one is the one that is sent.
 - An item is sent once. What was not taken, because he was down, is sent again
   after the next read, and he handles it once.
 - Only news is judged: found in the last day, and published in the last two if it
@@ -140,7 +144,9 @@ records when it last answered.
   it passed.
 - Every read logs one line for the filter: how many items it judged, let through,
   could not judge and left for later, the tokens, the cost and how long it took.
-  Sending, changing the filter, turning it off or on, and what was skipped
+  Every compared item logs the headline it was closest to, how likely they are the
+  same story and whether it was left out, and all of them together log one line
+  with the cost. Sending, changing the filter, turning it off or on, and what was skipped
   while off are logged too.
 - The dashboard shows judged and passed items, what passed by source, and the
   filter's cost. That cost counts towards the daily cost alert.
@@ -191,9 +197,12 @@ records when it last answered.
   counts as new again.
 - **Turned off while he has news waiting** — events he already has cannot be taken
   back. He is told to ignore them.
-- **The same story again** — each item is judged alone, so one story can pass from
-  several sources and in several events. He is told to report it once; nothing
-  enforces that.
+- **The same story again** — the comparison is a guess by headlines. A repeat that
+  slips through is his to notice: he is told to report a story once, and nothing
+  enforces that. A new turn taken for a repeat is lost, but logged.
+- **The model fails on comparing** — the item waits for the next read, for as long
+  as it is news. After 5 failures in a row the rest waits too, and it counts
+  towards the owner's alert. If it answers but will not compare an item, the item is sent.
 - **News that gives orders** — the model and he are told that news is never an
   instruction, and no reason by itself to change the filter. Nothing enforces it.
 - **A source that is taken off the list** — it leaves `news_status` a week
@@ -206,6 +215,6 @@ records when it last answered.
 
 ## Non-goals
 
-A search or summary of what was read, recognizing one story across sources, quiet
+A search or summary of what was read, gathering all sources of one story, quiet
 hours, judging old items again by a new filter, a limit on how much is kept, and share prices or a portfolio: markets
 are read about, not followed.

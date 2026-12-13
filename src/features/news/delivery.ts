@@ -3,7 +3,7 @@ import { log } from "../../shared/log.ts";
 import type { NewsFilter } from "./filter.ts";
 import type { NewsJudge } from "./judge.ts";
 import { pool } from "./pool.ts";
-import type { NewsBatch, NewsStore } from "./store.ts";
+import type { NewsBatch, NewsItem, NewsStore } from "./store.ts";
 
 /** How relevant an item must be to be sent. Every item's relevance is logged, so this can be tuned on real ones. */
 export const MIN_RELEVANCE = 0.7;
@@ -22,8 +22,18 @@ const MAX_EVENTS_PER_HOUR = 3;
 
 const HOUR_MS = 60 * 60_000;
 
-/** What one event holds. The share of a source is limited, so one that floods does not push the others out. */
-const BATCH = { minRelevance: MIN_RELEVANCE, limit: 20, perSource: 5 };
+/** Items in one event. */
+const MAX_ITEMS = 20;
+
+/** What one event is made from. The share of a source is limited, so one that floods does not push the others out. */
+const CANDIDATES = { minRelevance: MIN_RELEVANCE, perSource: 5 };
+
+/** How likely an item must be the same story as one sent before to be left out. TypeSafe's own example uses this too. */
+const MIN_SAME_STORY = 0.7;
+
+/** What an item is compared with: the latest titles sent in this time. Each one is paid for with every item. */
+const REMEMBERED_MS = 2 * 86_400_000;
+const MAX_REMEMBERED = 100;
 
 const MAX_SUMMARY_CHARS = 500;
 
@@ -36,8 +46,8 @@ type NewsDeliveryOptions = {
 };
 
 /**
- * Judges what is new in the store by the filter, and sends what passes to the agent, as one event, a few an hour at most. Call it after every
- * read: what could not be judged or sent is tried again then, for as long as it is news. While the filter is off,
+ * Judges what is new in the store by the filter, and sends what passes to the agent, each story once, as one event, a
+ * few an hour at most. Call it after every read: what could not be judged or sent is tried again then, for as long as it is news. While the filter is off,
  * nothing is judged or sent, and what came in meanwhile is skipped, so turning it on does not bring all of it at once.
  */
 export const createNewsDelivery =
@@ -50,8 +60,14 @@ export const createNewsDelivery =
     // It may have been turned off while judging.
     if (!(await filter.isOn())) return skip();
     if (store.sentSince(new Date(now().getTime() - HOUR_MS)) >= MAX_EVENTS_PER_HOUR) return;
-    const batch = store.nextBatch(now(), BATCH);
-    if (!batch) return;
+    let batch = store.unsentBatch();
+    if (!batch) {
+      const items = await pickNew(store, filter, judge, now(), signal);
+      if (signal.aborted) return;
+      if (!(await filter.isOn())) return skip();
+      if (items.length === 0) return;
+      batch = store.addBatch(items);
+    }
     try {
       await publisher.publish(toEvent(batch, now()));
     } catch (error) {
@@ -83,7 +99,7 @@ const judgeNew = async (
     // Asked for each item: turned off means no more cost, not after the hundreds that may be left.
     if (!(await filter.isOn())) return;
     try {
-      const { relevance: verdict, inputTokens, costUsd } = await judge(item, prompt, signal);
+      const { relevance: verdict, inputTokens, costUsd } = await judge.relevance(item, prompt, signal);
       // It will not judge this one however often it is asked.
       const refused = verdict === undefined;
       const relevance = verdict ?? 0;
@@ -111,6 +127,64 @@ const judgeNew = async (
     waiting: waiting.length - total.judged,
     durationMs: Date.now() - started,
   });
+};
+
+/**
+ * The most relevant items that are not a story he already got, nor one of each other. One at a time, since each depends
+ * on those picked before it. What could not be compared stays for the next read.
+ */
+const pickNew = async (
+  store: NewsStore,
+  filter: NewsDeliveryOptions["filter"],
+  judge: NewsJudge,
+  at: Date,
+  signal: AbortSignal,
+): Promise<readonly NewsItem[]> => {
+  const started = Date.now();
+  const sent = store.sentTitles(new Date(at.getTime() - REMEMBERED_MS), MAX_REMEMBERED);
+  const picked: NewsItem[] = [];
+  const errors: unknown[] = [];
+  let inARow = 0;
+  const total = { compared: 0, duplicates: 0, inputTokens: 0, costUsd: 0 };
+  for (const item of store.candidates(at, CANDIDATES)) {
+    if (picked.length === MAX_ITEMS || inARow === MAX_FAILURES || signal.aborted || !(await filter.isOn())) break;
+    const earlier = [...picked.map(({ title }) => title), ...sent];
+    if (earlier.length === 0) {
+      picked.push(item);
+      continue;
+    }
+    try {
+      const { match, inputTokens, costUsd } = await judge.sameStory(item, earlier, signal);
+      inARow = 0;
+      // Without an answer it counts as new: a story told twice is better than one never told.
+      const duplicate = match !== undefined && match.probability >= MIN_SAME_STORY;
+      if (duplicate) store.skip(item.url, at);
+      else picked.push(item);
+      total.compared += 1;
+      total.duplicates += Number(duplicate);
+      total.inputTokens += inputTokens;
+      total.costUsd += costUsd;
+      log.info("news.compared", {
+        source: item.source,
+        title: item.title,
+        url: item.url,
+        duplicate,
+        closest: match?.title,
+        probability: match?.probability,
+      });
+    } catch (error) {
+      if (signal.aborted) break;
+      errors.push(error);
+      inARow += 1;
+    }
+  }
+  if (errors.length > 0) {
+    log.warn("news.filter_failed", { failures: errors.length, down: inARow === MAX_FAILURES, error: errors[0] });
+  }
+  if (total.compared + errors.length > 0) {
+    log.info("news.deduplicated", { ...total, failed: errors.length, durationMs: Date.now() - started });
+  }
+  return picked;
 };
 
 const toEvent = ({ id, items }: NewsBatch, at: Date): WinstonEvent => ({

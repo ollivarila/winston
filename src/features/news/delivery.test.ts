@@ -17,6 +17,10 @@ let store: NewsStore;
 /** Requests the model got, and how it answers the next ones. */
 let asked: { state: { title: string }; questions: { relevant: { instructions: string } } }[];
 let answer: (title: string) => { status?: number; body: unknown };
+/** Titles it was asked to compare with earlier ones, whether two are one story, and whether it can answer that. */
+let compared: string[];
+let sameStory: (title: string, earlier: string) => boolean;
+let comparing: boolean;
 let beforeAnswer: () => Promise<void>;
 /** Events that reached the agent, and whether it is up. */
 let events: WinstonEvent[];
@@ -31,6 +35,22 @@ const noul = (probability: number) => ({
   },
 });
 
+/** Answers a question per earlier title, each of which quotes the title. */
+const compare = (title: string, questions: Record<string, { instructions: string }>) =>
+  comparing
+    ? {
+        body: {
+          answers: Object.fromEntries(
+            Object.entries(questions).map(([id, { instructions }]) => {
+              const earlier = JSON.parse(/"(?:[^"\\]|\\.)*"/.exec(instructions)?.[0] ?? '""') as string;
+              return [id, { type: "noul", noul: sameStory(title, earlier) ? 0.9 : 0.1 }];
+            }),
+          ),
+          usage: { input_tokens: 100, cost: 0.25, is_byok: false },
+        },
+      }
+    : { status: 503, body: { error: { message: "down" } } };
+
 beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -38,6 +58,9 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "winston-news-"));
   store = openNewsStore(newsStorePath(dir), now);
   asked = [];
+  compared = [];
+  sameStory = () => false;
+  comparing = true;
   events = [];
   agentUp = true;
   beforeAnswer = async () => {};
@@ -48,9 +71,12 @@ beforeEach(async () => {
       let body = "";
       for await (const chunk of req) body += String(chunk);
       const request = JSON.parse(body) as (typeof asked)[number];
-      asked.push(request);
+      const { title } = request.state;
+      const relevance = "relevant" in request.questions;
+      if (relevance) asked.push(request);
+      else compared.push(title);
       await beforeAnswer();
-      const { status = 200, body: reply } = answer(request.state.title);
+      const { status = 200, body: reply } = relevance ? answer(title) : compare(title, request.questions);
       res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(reply));
     })();
   });
@@ -115,6 +141,77 @@ it("sends what passes the filter as one event, and each item once", async () => 
   expect(events[0]).toMatchObject({ source: "news", type: "news.items" });
   expect(titles(events[0])?.toSorted()).toEqual(["Big one", "Big two"]);
   expect(asked).toHaveLength(3);
+});
+
+it("sends a story once, whichever sources have it, and not again later", async () => {
+  sameStory = (title, earlier) => title.includes("ceasefire") && earlier.includes("ceasefire");
+  answer = (title) => noul(title === 'Big "ceasefire" deal' ? 0.95 : 0.8);
+  add("Big ceasefire at BBC", { source: "BBC" });
+  add('Big "ceasefire" deal', { source: "NPR" });
+  add("Big earthquake");
+  await deliver();
+  expect(events.map(titles)).toEqual([['Big "ceasefire" deal', "Big earthquake"]]);
+
+  later(60);
+  add("Big ceasefire at Yle", { source: "Yle" });
+  await deliver();
+  expect(events).toHaveLength(1);
+  // It is settled, so it costs nothing more.
+  later(10);
+  await deliver();
+  expect(compared.filter((title) => title === "Big ceasefire at Yle")).toHaveLength(1);
+
+  // Days later it is news again.
+  later(3 * 24 * 60);
+  add("Big ceasefire anniversary");
+  await deliver();
+  expect(titles(events[1])).toEqual(["Big ceasefire anniversary"]);
+});
+
+it("logs what each item was closest to, and totals with the cost", async () => {
+  sameStory = () => true;
+  add("Big one");
+  await deliver();
+  later(10);
+  add("Big two");
+  await deliver();
+  expect(logged("news.compared")).toEqual([
+    expect.objectContaining({ title: "Big two", duplicate: true, closest: "Big one", probability: 0.9 }),
+  ]);
+  expect(logged("news.deduplicated")).toEqual([
+    expect.objectContaining({ compared: 1, duplicates: 1, failed: 0, inputTokens: 100, costUsd: 0.25 }),
+  ]);
+});
+
+it("keeps what could not be compared for the next read", async () => {
+  add("Big one");
+  await deliver();
+  later(10);
+  for (let i = 0; i < 8; i += 1) add(`Big ${i}`, { source: `Source ${i}` });
+  comparing = false;
+  await deliver();
+  expect(events).toHaveLength(1);
+  expect(compared).toHaveLength(5);
+  expect(logged("news.filter_failed")).toEqual([expect.objectContaining({ down: true })]);
+
+  later(10);
+  comparing = true;
+  await deliver();
+  expect(titles(events[1])).toHaveLength(8);
+});
+
+it("compares and sends nothing more when turned off halfway comparing", async () => {
+  add("Big one");
+  await deliver();
+  later(10);
+  add("Big two");
+  add("Big three");
+  beforeAnswer = async () => {
+    if (compared.length > 0) await openNewsFilter(newsFilterPath(dir)).turn(false);
+  };
+  await deliver();
+  expect(compared).toHaveLength(1);
+  expect(events).toHaveLength(1);
 });
 
 it("wakes nobody when nothing passes", async () => {
@@ -189,12 +286,12 @@ it("keeps a batch the agent did not take, and sends the same one again after a r
   expect(logged("news.delivery_failed")).toHaveLength(1);
 
   // The id it was going to be sent with is what lets the agent recognize it.
-  const { id } = store.nextBatch(now, { minRelevance: 0.7, limit: 20, perSource: 5 }) ?? {};
+  const { id } = store.unsentBatch() ?? {};
   store.close();
   store = openNewsStore(newsStorePath(dir), now);
   add("Big two");
   agentUp = true;
-  const { id: afterRestart } = store.nextBatch(now, { minRelevance: 0.7, limit: 20, perSource: 5 }) ?? {};
+  const { id: afterRestart } = store.unsentBatch() ?? {};
 
   expect(id).toBeDefined();
   expect(afterRestart).toBe(id);

@@ -46,8 +46,28 @@ it would hold back urgent news on quiet days too, when there is no burst to stop
 A batch gets its id when it is put together and keeps it until it arrived. Sending
 it again after a failure is then recognized as a duplicate.
 
+### The same model finds repeats of a story
+
+The first event held 20 items, about 15 of them one story from different sources. The
+filter cannot see that, since it judges each item alone, and should not: whether
+something matters does not depend on who else wrote it.
+
+So what passed is compared just before it is sent, with the headlines he already got
+and those picked for the same event. It is one request per item with a yes/no
+question per headline, which is how TypeSafe advises finding duplicates, with
+their limit of 0.7. With 100 headlines that is roughly 10 000 tokens, or $0.0004 an item,
+and only the few that pass are compared.
+
+It is done one by one, most relevant first, since each pick adds a headline to
+compare with. Doing it at sending rather than judging means only headlines he really
+got count.
+
 ## Alternatives considered
 
+- **Comparing words in titles for repeats** — free, but Finnish and English titles of
+  one story share none.
+- **Leaving repeats to the agent** — he sees them, but only after they filled the
+  event and were paid for.
 - **A small chat model** — can give reasons and judge many items at once, but its
   answers need parsing and its scores are not probabilities.
 - **Keywords per source** — free, but breaks on Finnish and English wording, and
@@ -58,5 +78,6 @@ it again after a failure is then recognized as a duplicate.
 
 - If the model fails, news waits and the owner is told.
 - Jev gives no reasons. Why an item passed can only be guessed from the text.
+- Two different stories that look alike can be taken for one, and the second is lost.
 - The limit of 0.7 is a guess until there are logs. Another model needs another
   limit, since probabilities differ between models.

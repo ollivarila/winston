@@ -100,15 +100,18 @@ export type NewsStore = Disposable & {
   setRelevance(url: string, relevance: number): void;
   /** Judging the item gave no answer. */
   recordFailure(url: string): void;
+  /** The batch that did not arrive yet, if there is one. */
+  unsentBatch(): NewsBatch | undefined;
   /**
-   * The items to send next: the batch that did not arrive yet if there is one, otherwise a new one of the `limit` most
-   * relevant items that are still news at `at`, reach `minRelevance` and were in no batch before, at most `perSource`
-   * of each source.
+   * What could go in a new batch, most relevant first: still news at `at`, at least `minRelevance`, in no batch before,
+   * at most `perSource` of each source.
    */
-  nextBatch(
-    at: Date,
-    options: { readonly minRelevance: number; readonly limit: number; readonly perSource: number },
-  ): NewsBatch | undefined;
+  candidates(at: Date, options: { readonly minRelevance: number; readonly perSource: number }): readonly NewsItem[];
+  addBatch(items: readonly NewsItem[]): NewsBatch;
+  /** Gives up on one item for good. */
+  skip(url: string, at: Date): void;
+  /** Titles of what was sent after `since`, the latest first. */
+  sentTitles(since: Date, limit: number): readonly string[];
   markSent(batchId: string, at: Date): void;
   /** How many batches were sent after `since`. */
   sentSince(since: Date): number;
@@ -243,13 +246,17 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     SELECT id FROM batch WHERE sent_at IS NULL AND EXISTS (SELECT 1 FROM item WHERE batch_id = batch.id)
   `);
   const addBatch = db.prepare("INSERT INTO batch (id) VALUES (?)");
-  const fillBatch = db.prepare(`
-    UPDATE item SET batch_id = :id WHERE url IN (
-      SELECT url FROM (
-        SELECT url, relevance, seen_at,
-               ROW_NUMBER() OVER (PARTITION BY +source ORDER BY relevance DESC, seen_at DESC) AS place
-        FROM item WHERE relevance >= :minRelevance AND ${OPEN}
-      ) WHERE place <= :perSource ORDER BY relevance DESC, seen_at DESC LIMIT :limit)
+  const setBatch = db.prepare("UPDATE item SET batch_id = ? WHERE url = ?");
+  const candidates = db.prepare(`
+    SELECT * FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY +source ORDER BY relevance DESC, seen_at DESC) AS place
+      FROM item WHERE relevance >= :minRelevance AND ${OPEN}
+    ) WHERE place <= :perSource ORDER BY relevance DESC, seen_at DESC
+  `);
+  const skip = db.prepare("UPDATE item SET skipped_at = ? WHERE url = ?");
+  const sentTitles = db.prepare(`
+    SELECT item.title FROM batch JOIN item ON item.batch_id = batch.id
+    WHERE batch.sent_at > ? ORDER BY batch.sent_at DESC, item.relevance DESC LIMIT ?
   `);
   const batchItems = db.prepare(`${ITEM} WHERE batch_id = ? ORDER BY relevance DESC, url`);
   const markSent = db.prepare("UPDATE batch SET sent_at = ? WHERE id = ?");
@@ -289,14 +296,27 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     unjudged: (at, limit) => items(unjudged.all({ ...newsSince(at), limit })),
     setRelevance: (url, relevance) => void setRelevance.run(relevance, url),
     recordFailure: (url) => void recordFailure.run(url),
-    nextBatch: (at, options) => {
-      let id = unsentBatch.get()?.id as string | undefined;
-      if (id === undefined) {
-        id = randomUUID();
-        if (!createBatch(id, { ...newsSince(at), ...options })) return undefined;
-      }
-      return { id, items: items(batchItems.all(id)) };
+    unsentBatch: () => {
+      const id = unsentBatch.get()?.id as string | undefined;
+      return id === undefined ? undefined : { id, items: items(batchItems.all(id)) };
     },
+    candidates: (at, options) => items(candidates.all({ ...newsSince(at), ...options })),
+    addBatch: (batch) => {
+      const id = randomUUID();
+      // Both or neither, so no item is ever in a batch that does not exist.
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        addBatch.run(id);
+        for (const { url } of batch) setBatch.run(id, url);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      return { id, items: batch };
+    },
+    skip: (url, at) => void skip.run(at.toISOString(), url),
+    sentTitles: (since, limit) => sentTitles.all(since.toISOString(), limit).map(({ title }) => String(title)),
     markSent: (id, at) => void markSent.run(at.toISOString(), id),
     sentSince: (since) => Number(sentSince.get(since.toISOString())?.sent),
     skipUnsent: (at, minRelevance) => {
@@ -316,20 +336,6 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     forgetGoneFeeds: (at) => void forgetFeeds.run(forgetCutoff(at)),
     close: () => db.close(),
     [Symbol.dispose]: () => db.close(),
-  };
-
-  /** Both or neither, so no item is ever in a batch that does not exist. False if there is nothing to put in it. */
-  const createBatch = (id: string, options: Record<string, string | number>): boolean => {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const filled = Number(fillBatch.run({ ...options, id }).changes) > 0;
-      if (filled) addBatch.run(id);
-      db.exec("COMMIT");
-      return filled;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
   };
 
   /** Sets the flag on a row that is there, and says whether that changed anything. */
