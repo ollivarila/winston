@@ -47,14 +47,17 @@ export const createVoiceExtension = (
     tools: [
       defineTool({
         name: "voice_say",
-        description: "Say something out loud in the Discord voice channel. Returns when it has been said.",
+        description:
+          "Say something out loud in the Discord voice channel. Waits while they talk, and returns when it has been said.",
         parameters: obj({ text: str({ minLength: 1, maxLength: 1000, description: "Exactly the words to speak" }) }),
         // Not replay-safe: after a restart the moment has passed.
         execute: async ({ text }, _api, context) => {
           if (!room.occupied()) throw new Error("Nobody is in the voice channel. Use discord_send.");
-          const said = await room.play(await speech.synthesize(text, context.abortSignal));
-          const result = said ? "Said" : "Interrupted: someone is talking. What they say comes as the next event.";
-          return { output: [{ type: "text", text: result }] };
+          // He waits for them to finish; if it could not be said at all, the turn knows why.
+          if (!(await room.play(await speech.synthesize(text, context.abortSignal)))) {
+            throw new Error("Not said: the voice channel was in the way. What they say comes as the next event.");
+          }
+          return { output: [{ type: "text", text: "Said" }] };
         },
       }),
     ],

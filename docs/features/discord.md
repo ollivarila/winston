@@ -51,7 +51,8 @@ him, like on a call.
 - He joins the voice channel when the first person does, and leaves with the
   last one.
 - What someone says, up to a pause, is answered out loud in the same channel.
-- He stops talking when someone talks over him, and answers what they said.
+- He does not stop talking when someone starts talking: he finishes his sentence
+  and records what they say meanwhile, and answers it once that is done.
 - It is the same conversation as the text channel: he knows what was written,
   and can be asked in writing about what was said.
 - Links and code are posted in the text channel, not read out.
@@ -69,9 +70,12 @@ him, like on a call.
   voice channel instead.
 - **Busy** — speech waits for his next step, like any event. He is told to say
   so before slow work; nothing enforces it.
-- **Short sounds** — under 0.3 seconds they are ignored. Longer noise can stop
-  him, or be taken for words.
+- **Short sounds** — under 0.3 seconds they are ignored. Longer noise can be
+  taken for words.
 - **No pause** — speech is cut after a minute, and handled in parts.
+- **Talking over each other** — he waits for the person to finish before saying
+  the next thing, so his answer comes after what they said, not over it.
+  Several things said in a row are answered one after the other.
 - **Speech not understood** — if turning it into text fails, it is dropped and
   logged. The user hears nothing.
 - **Restart during a call** — he comes back by himself. What was said meanwhile
