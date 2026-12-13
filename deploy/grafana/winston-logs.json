@@ -1834,6 +1834,67 @@
           }
         }
       }
+    },
+    "panel-29": {
+      "kind": "Panel",
+      "spec": {
+        "id": 29,
+        "title": "Database size",
+        "description": "Size of each SQLite database, write-ahead log included. From Prometheus, unlike the other panels, and empty until it scrapes winston.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "prometheus",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "max by (database) (winston_database_size_bytes)",
+                      "legendFormat": "{{database}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": true,
+                "calcs": ["lastNotNull"]
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "unit": "bytes",
+                "min": 0,
+                "custom": {
+                  "drawStyle": "line",
+                  "fillOpacity": 10,
+                  "spanNulls": true
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
     }
   },
   "layout": {
@@ -2201,6 +2262,19 @@
             "element": {
               "kind": "ElementReference",
               "name": "panel-28"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 98,
+            "width": 24,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-29"
             }
           }
         }

@@ -22,6 +22,7 @@ import { createNewsExtension } from "../features/news/extension.ts";
 import { newsStorePath, openNewsReaderWhenReady } from "../features/news/store.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
+import { startMetricsServer } from "../features/observability/metrics.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
 import { SubagentExtension } from "../features/subagent/extension.ts";
 import { createExa } from "../features/web-search/exa.ts";
@@ -33,6 +34,7 @@ const context = BACKGROUND_CONTEXT;
 const config = loadConfig();
 
 // Disposed in reverse order on exit, or if a later step fails.
+await using _metrics = config.metrics ? await startMetricsServer(config.metrics, config.dataDir) : undefined;
 await using toolEnv = openToolEnv(config.sandbox);
 const registry = createRegistry();
 await using _mcp = await connectMcp(defaultMcpServers(), (extension) => registry.install(extension));

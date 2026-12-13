@@ -53,6 +53,18 @@ sed 's/^groups:/winston:/' deploy/grafana/winston-alerts.yml |
 
 The labels and annotations are all he sees of an alert, so a rule for another service should carry its error in them, and the label `notify=winston`.
 
+## Metrics
+
+Optional. Set `METRICS_HOST` and `METRICS_PORT` in the env file to an address that only Prometheus can reach: there is no authentication. Then add a scrape job:
+
+```yaml
+- job_name: winston
+  static_configs:
+    - targets: ["<METRICS_HOST>:<METRICS_PORT>"]
+```
+
+The dashboard's "Database size" panel reads Grafana's default Prometheus datasource. The others read Loki.
+
 ## News
 
 Nothing to configure: the sources are in the code, and the store is a file, `news.sqlite`, in the data directory, created on first start. It belongs to winston's user like the rest of that directory.

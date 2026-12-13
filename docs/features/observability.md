@@ -17,6 +17,8 @@ on a dashboard. Without it, work done while nobody watches cannot be checked.
   him cheaper.
 - **US-4** — As the owner, I want full visibility to what the agent is doing, so that
   I know that it is working correctly.
+- **US-5** — As the owner, I want to see how big his databases are, so that I notice
+  one that keeps growing before the disk is full.
 
 ## Acceptance criteria
 
@@ -36,10 +38,20 @@ on a dashboard. Without it, work done while nobody watches cannot be checked.
 - Every model request is logged with its size per part: prompt, tools, messages
   and tool results.
 
+**US-5**
+
+- The size of each of his databases is a Prometheus metric,
+  `winston_database_size_bytes`, including what is written but not yet merged
+  into the main file. The dashboard shows it over time.
+- Metrics are served at `/metrics` when `METRICS_HOST` and `METRICS_PORT` are
+  set, and off without them.
+
 ## Edge cases
 
 - **Restart during a tool call** — its duration is missing.
 - **Resent events** — logged apart, so each event counts once.
+- **Sizes that cannot be read** — the scrape fails, rather than showing no
+  databases.
 
 ## Non-goals
 
