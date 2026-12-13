@@ -82,6 +82,8 @@ export type NewsStore = Disposable & {
   /**
    * Records how a read ended: it answered, or what failed. An answer with no entries still counts as health. `newestAt`
    * is the newest date it listed, stored or not: an item another feed gave first is stored under that one's name.
+   *
+   * What a feed gave until its first answer is never judged or sent: it was there before anyone read the feed.
    */
   recordPoll(
     feed: string,
@@ -224,6 +226,11 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
                     last_error = ?, newest_at = NULLIF(MAX(COALESCE(newest_at, ''), COALESCE(?, '')), '')
     WHERE name = ?
   `);
+  const skipFirstRead = db.prepare(`
+    UPDATE item SET skipped_at = :at
+    WHERE source = :name AND batch_id IS NULL AND skipped_at IS NULL
+      AND EXISTS (SELECT 1 FROM feed WHERE name = :name AND last_ok_at IS NULL)
+  `);
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
   const unjudged = db.prepare(`
     ${ITEM} WHERE relevance IS NULL AND ${OPEN}
@@ -275,6 +282,7 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     feedHealth: () => health(feedHealth.all()),
     recordPoll: (name, { error, newestAt }, at) => {
       const ok = error === undefined ? at.toISOString() : null;
+      if (ok) skipFirstRead.run({ at: ok, name });
       recordPoll.run(at.toISOString(), ok, ok, error === undefined ? null : message(error), newestAt ?? null, name);
     },
     listRecent: (since) => items(listRecent.all(since.toISOString())),

@@ -109,6 +109,8 @@ records when it last answered.
   after the next read, and he handles it once.
 - Only news is judged: found in the last day, and published in the last two if it
   has a date.
+- What a source lists when it is read for the first time is kept, but never judged
+  or sent. Only what it adds after that is new.
 - A CVE that becomes known as exploited is judged and can be sent again.
 - He tells the owner on Discord what matters, with links, and says nothing when
   nothing does.
@@ -184,8 +186,9 @@ records when it last answered.
   limited. What is not judged or sent within a day is only kept.
 - **Urgent news during a flood** — waits like the rest once the hour's 3 events are
   used, up to an hour.
-- **First start** — the last day's news is judged at once, so the first few events
-  can be full.
+- **First start, or a new source** — nothing is sent from the first read, so big
+  news from just before it is missed. A source that was off the list for a week
+  counts as new again.
 - **Turned off while he has news waiting** — events he already has cannot be taken
   back. He is told to ignore them.
 - **The same story again** — each item is judged alone, so one story can pass from

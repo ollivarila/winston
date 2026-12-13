@@ -322,6 +322,21 @@ it("leaves old items alone: a feed's archive, and what waited for more than a da
   expect(events).toEqual([]);
 });
 
+it("leaves alone what a feed listed when it was first read, and sends what it adds after", async () => {
+  store.upsertFeed({ url: "https://example.org/feed", name: "Example", parser: "rss", kind: "news" });
+  add("Big before");
+  store.recordPoll("Example", { error: new Error("cut off halfway") }, now);
+  store.recordPoll("Example", {}, now);
+  await deliver();
+  expect(asked).toEqual([]);
+
+  later(10);
+  add("Big after");
+  store.recordPoll("Example", {}, now);
+  await deliver();
+  expect(events.map(titles)).toEqual([["Big after"]]);
+});
+
 it("sends a CVE again once it is exploited, however old it is", async () => {
   add("Big CVE");
   await deliver();
