@@ -70,7 +70,7 @@ it("cannot write through the reader, so the agent cannot change the poller's sto
 
   expect(() => reader.listRecent(new Date(0))).not.toThrow();
   expect("insert" in reader).toBe(false);
-  expect("prune" in reader).toBe(false);
+  expect("forgetGoneFeeds" in reader).toBe(false);
 });
 
 it("reads while the poller has the same file open for writing", () => {

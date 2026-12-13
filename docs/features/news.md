@@ -7,7 +7,7 @@
 
 Winston reads the news for himself: what happened in the world and in Finland,
 what is new to read, what is being exploited, and what the AI labs and central
-banks put out. He keeps a month of it in his own store. Nothing goes to him yet:
+banks put out. He keeps all of it in his own store. Nothing goes to him yet:
 this is the collecting half, and the delivering half comes later.
 
 Collecting is cheap, so the breadth comes for free. What is not free is knowing
@@ -19,7 +19,7 @@ records when it last answered.
 - **US-1** — As the owner, I want him to scan the sources I chose, so that I do
   not have to tell him what happened.
 - **US-2** — As the owner, I want what he read to be kept, so that he can look
-  back at a month of it rather than only at what just arrived.
+  back at any of it rather than only at what just arrived.
 - **US-3** — As the owner, I want to see that reading still works, so that a
   source that went away is noticed rather than assumed quiet.
 - **US-4** — As the owner, I want him to react on his own later, so that one day
@@ -56,9 +56,7 @@ records when it last answered.
 **US-2**
 
 - Everything read is in one store that is his own, separate from his
-  conversation. Items published more than 30 days ago are dropped, and an
-  address that was dropped is remembered for a while longer, so a feed that
-  still lists it does not make it news again.
+  conversation. Nothing is dropped, however old it is.
 - An item keeps where it leads, which source and what kind of source, its title,
   its summary, when it was published, when he first saw it, and whether CISA
   counts it as exploited. A CVE the CVE feed saw first and the catalogue later
@@ -117,9 +115,11 @@ records when it last answered.
   cannot hold a lock a cycle needs or write to a store it does not own.
 - **No store yet** — `news_status` says the reader has not started, and one that
   cannot be read is reported as such, not as an error to the model.
+- **A source that is taken off the list** — it leaves `news_status` a week
+  later. What it gave is kept.
 
 ## Non-goals
 
 Sending anything to the agent, an interest filter, a search or summary of what
-was read, more than 30 days of history, and stock or market news, which is its
+was read, a limit on how much is kept, and stock or market news, which is its
 own feature when it comes.

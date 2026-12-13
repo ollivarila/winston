@@ -195,7 +195,7 @@ export const startNewsPoller = (
       await sleep(wait, stopped.signal).catch(() => {});
       if (stopped.signal.aborted) return;
       wait = everyMs;
-      store.prune(now());
+      store.forgetGoneFeeds(now());
       try {
         // Nothing goes out yet; see delivery.ts for the one place that decides what does.
         log.info("news.delivered", { published: toEvents(await poll()).length });

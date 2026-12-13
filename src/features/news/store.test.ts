@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { newsStorePath, openNewsReader, openNewsReaderWhenReady, openNewsStore } from "./store.ts";
 
@@ -82,59 +83,26 @@ it("keeps a CVE the catalogue saw first when NVD later lists it", () => {
   store.close();
 });
 
-it("drops items older than 30 days by publication, on open and when asked", () => {
-  // Opened with the clock where the old item is still inside the window, so opening does not drop it first.
-  const store = openNewsStore(path, new Date("2026-10-15T00:00:00Z"));
-  store.insert(item("https://example.org/new", "2026-12-10T00:00:00.000Z", "2026-12-10T00:00:00.000Z"));
-  store.insert(item("https://example.org/old", "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"));
-  // Nothing is past the window at that time.
-  expect(store.prune(new Date("2026-10-15T00:00:00Z"))).toBe(0);
-  // Two months later both are, each past the window by publication.
-  expect(store.prune(new Date("2027-02-09T12:00:00Z"))).toBe(2);
-  expect(urls(store)).toEqual([]);
-  store.close();
-});
-
-it("drops only what is past the window, not everything older than the newest item", () => {
-  const store = openNewsStore(path, new Date("2026-10-15T00:00:00Z"));
-  store.insert(item("https://example.org/new", "2026-12-10T00:00:00.000Z", "2026-12-10T00:00:00.000Z"));
-  store.insert(item("https://example.org/old", "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"));
-
-  // Just past thirty days from the old one, the new one is well inside the window.
-  expect(store.prune(new Date("2026-11-05T00:00:00Z"))).toBe(1);
-  expect(urls(store)).toEqual(["https://example.org/new"]);
-  store.close();
-});
-
-it("does not drop an item seen long ago that a feed has only now published", () => {
+it("keeps items for good, however old they are", () => {
   const store = openNewsStore(path, at);
-  // Stored first seen in October, but dated now: an old page a feed only just started listing.
-  store.insert(item("https://example.org/backfill", "2026-10-01T00:00:00.000Z", "2026-12-12T00:00:00.000Z"));
-
-  expect(store.prune(new Date("2027-01-09T12:00:00Z"))).toBe(0);
-  expect(urls(store)).toEqual(["https://example.org/backfill"]);
+  store.insert(item("https://example.org/old", "2026-10-01T00:00:00.000Z", "2016-10-01T00:00:00.000Z"));
+  store.forgetGoneFeeds(new Date("2036-01-01T00:00:00Z"));
   store.close();
+
+  const reopened = openNewsStore(path, new Date("2036-01-01T00:00:00Z"));
+  expect(urls(reopened)).toEqual(["https://example.org/old"]);
+  expect(reopened.insert(item("https://example.org/old", "2036-01-01T00:00:00.000Z")).inserted).toBe(false);
+  reopened.close();
 });
 
-it("an item it drops cannot come back as new when the feed still lists it", () => {
+it("takes back an item an older version dropped and remembered", () => {
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE seen_url (url TEXT PRIMARY KEY, dropped_at TEXT NOT NULL)");
+  db.exec("INSERT INTO seen_url VALUES ('https://example.org/old', '2026-12-13T00:00:00.000Z')");
+  db.close();
+
   const store = openNewsStore(path, at);
-  store.insert(item("https://example.org/old", "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"));
-  expect(store.prune(new Date("2027-01-09T12:00:00Z"))).toBe(1);
-
-  // A feed that lists a year of stories would offer it again on the next poll; it is not news a second time.
-  expect(store.insert(item("https://example.org/old", "2027-01-09T12:00:00.000Z")).inserted).toBe(false);
-  expect(urls(store)).toEqual([]);
-  store.close();
-});
-
-it("forgets a dropped address eventually, so the table does not grow for ever", () => {
-  const store = openNewsStore(path, at);
-  store.insert(item("https://example.org/old", "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z"));
-  expect(store.prune(new Date("2027-01-09T12:00:00Z"))).toBe(1);
-  // Well past the window the address is remembered for.
-  store.prune(new Date("2028-01-09T12:00:00Z"));
-
-  expect(store.insert(item("https://example.org/old", "2028-01-09T12:00:00.000Z")).inserted).toBe(true);
+  expect(store.insert(item("https://example.org/old")).inserted).toBe(true);
   store.close();
 });
 
@@ -167,12 +135,15 @@ it("forgets a feed that stopped being read, which is how a removed or renamed on
   const store = openNewsStore(path, new Date("2026-11-01T00:00:00Z"));
   store.upsertFeed({ url: "https://example.org/gone", name: "Gone", parser: "rss", kind: "news" });
   store.recordPoll("Gone", {}, new Date("2026-11-01T00:00:00Z"));
+  store.insert({ ...item("https://example.org/gone/1"), source: "Gone" });
   store.upsertFeed({ url: "https://example.org/kept", name: "Kept", parser: "rss", kind: "news" });
   store.recordPoll("Kept", {}, at);
 
   expect(store.feedHealth().map(({ name }) => name)).toEqual(["Gone", "Kept"]);
-  store.prune(at);
+  store.forgetGoneFeeds(at);
   expect(store.feedHealth().map(({ name }) => name)).toEqual(["Kept"]);
+  // What it gave stays.
+  expect(urls(store)).toEqual(["https://example.org/gone/1"]);
   store.close();
 });
 

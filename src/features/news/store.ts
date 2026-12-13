@@ -2,16 +2,6 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-/** Items older than this are dropped when the store is opened: a history long enough to notice a pattern. */
-const KEEP_DAYS = 30;
-
-/**
- * How long the address of a dropped item is remembered, so the feed listing it again does not make it news twice. A
- * fortnight past the retention window: far longer than any feed keeps listing something, and cheap, since a tombstone
- * is one short string.
- */
-const TOMBSTONE_DAYS = 44;
-
 export type NewsItem = {
   /** Normalised: what deduplicates an item. */
   readonly url: string;
@@ -70,10 +60,10 @@ export type NewsReader = Disposable & Pick<NewsStore, "feeds" | "feedHealth" | "
 
 export type NewsStore = Disposable & {
   /**
-   * Stores an item unless its address is already there, or is a tombstone of one dropped recently. `exploitedAt` on an
-   * item already stored marks it exploited instead of being lost, which is how NVD and the CISA catalogue share a row:
-   * they both write the same NVD address, the first one inserts it, and whichever of the two learns it is exploited
-   * first sets the flag.
+   * Stores an item unless its address is already there. Items are kept for good. `exploitedAt` on an item already
+   * stored marks it exploited instead of being lost, which is how NVD and the CISA catalogue share a
+   * row: they both write the same NVD address, the first one inserts it, and whichever of the two learns it is
+   * exploited first sets the flag.
    */
   insert(item: NewsItem, exploit?: { readonly exploitedAt: string | null }): InsertResult;
   /** All feeds, whether or not they have ever answered. */
@@ -91,20 +81,16 @@ export type NewsStore = Disposable & {
   lastSeen(source: string): Date | undefined;
   /** The newest `published_at` stored from `source`, or undefined if none: how far a catalogue that lists everything was read. */
   latestPublished(source: string): Date | undefined;
-  /**
-   * Drops items older than the retention window and remembers their addresses so they cannot come back as new. Measured
-   * by when an item was published, or by when it was seen if it gave no date: an item a feed still lists is never
-   * dropped, so nothing within the window loses its address.
-   */
-  prune(now: Date): number;
+  /** Forgets feeds that stopped being read, which is how one removed from the list leaves. Their items stay. */
+  forgetGoneFeeds(now: Date): void;
   close(): void;
 };
 
 export const newsStorePath = (dataDir: string): string => join(dataDir, "news.sqlite");
 
 /**
- * Opens the news store kept in the SQLite file at `path`, creating it if need be, and drops items past the retention
- * window. `:memory:` gives a store that is gone when it is disposed.
+ * Opens the news store kept in the SQLite file at `path`, creating it if need be. `:memory:` gives a store that is gone
+ * when it is disposed.
  *
  * Another process may have the file open at the same time: the poller writes it and the agent reads it. WAL lets a
  * reader work on the last committed state while a writer commits, and the busy timeout makes a writer that finds the
@@ -139,12 +125,8 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       last_error TEXT
     );
     CREATE INDEX IF NOT EXISTS feed_name ON feed (name);
-    -- What was dropped, so a feed still listing it does not make it news again.
-    CREATE TABLE IF NOT EXISTS seen_url (
-      url TEXT PRIMARY KEY,
-      dropped_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS seen_url_dropped_at ON seen_url (dropped_at);
+    -- From when items were dropped after 30 days: the addresses that could not come back. Now they may.
+    DROP TABLE IF EXISTS seen_url;
   `);
   // A store from before this column: adding it is enough, the old rows simply are not exploited.
   const columns = db.prepare("PRAGMA table_info(item)").all() as unknown as readonly { name: string }[];
@@ -155,13 +137,12 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO NOTHING`,
   );
   const markExploited = db.prepare("UPDATE item SET exploited_at = ? WHERE url = ? AND exploited_at IS NULL");
-  const dropped = db.prepare("SELECT 1 FROM seen_url WHERE url = ?");
   const upsertFeed = db.prepare(
     `INSERT INTO feed (url, name, kind, parser) VALUES (?, ?, ?, ?)
      ON CONFLICT (url) DO UPDATE SET name = excluded.name, kind = excluded.kind, parser = excluded.parser`,
   );
   const feeds = db.prepare("SELECT url, name, kind, parser FROM feed ORDER BY kind, name");
-  // Whatever is in the table is read; a feed leaves it when `prune` forgets it, not when this is asked.
+  // Whatever is in the table is read; a feed leaves it when `forgetGoneFeeds` does that, not when this is asked.
   const feedHealth = db.prepare(`
     SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error,
            (SELECT COUNT(*) FROM item WHERE item.source = feed.name) AS items_total
@@ -177,17 +158,9 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   const unseenBy = db.prepare(`${ITEM} WHERE source = ? AND seen_at >= ? ORDER BY seen_at DESC`);
   const lastSeen = db.prepare("SELECT MAX(seen_at) AS seen_at FROM item WHERE source = ?");
   const latestPublished = db.prepare("SELECT MAX(published_at) AS published_at FROM item WHERE source = ?");
-  const expired = db.prepare("SELECT url FROM item WHERE COALESCE(published_at, seen_at) < ?");
-  const remove = db.prepare("DELETE FROM item WHERE url = ?");
-  const remember = db.prepare("INSERT INTO seen_url (url, dropped_at) VALUES (?, ?) ON CONFLICT (url) DO NOTHING");
-  const dropTombstones = db.prepare("DELETE FROM seen_url WHERE dropped_at < ?");
 
   const store: NewsStore = {
     insert(item, exploit) {
-      // A tombstone is an address this store already had and dropped: it is not new a second time.
-      if (dropped.get(item.url)) {
-        return { inserted: false, changed: exploit?.exploitedAt ? mark(item.url, exploit.exploitedAt) : false };
-      }
       const { changes } = insert.run(
         item.url,
         item.source,
@@ -217,20 +190,8 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       const { published_at: publishedAt } = (latestPublished.get(source) ?? {}) as { published_at?: string | null };
       return publishedAt ? new Date(publishedAt) : undefined;
     },
-    prune: (at) => {
-      // A feed removed from the list, or renamed, stops being read and is forgotten after FORGET_DAYS: nothing else
-      // would ever remove it, and it would answer `news_status` as broken for good.
-      forgetFeeds.run(forgetCutoff(at));
-      const cutoffAt = cutoff(at);
-      // Each address is remembered as it goes, so a feed that still lists it cannot bring it back as new.
-      const urls = expired.all(cutoffAt) as unknown as readonly { url: string }[];
-      for (const { url } of urls) {
-        remember.run(url, at.toISOString());
-        remove.run(url);
-      }
-      dropTombstones.run(tombstoneCutoff(at));
-      return urls.length;
-    },
+    // Nothing else would ever remove it, and it would answer `news_status` as broken for good.
+    forgetGoneFeeds: (at) => void forgetFeeds.run(forgetCutoff(at)),
     close: () => db.close(),
     [Symbol.dispose]: () => db.close(),
   };
@@ -238,7 +199,7 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   /** Sets the flag on a row that is there, and says whether that changed anything. */
   const mark = (url: string, exploitedAt: string): boolean => Number(markExploited.run(exploitedAt, url).changes) > 0;
 
-  store.prune(now);
+  store.forgetGoneFeeds(now);
   return store;
 };
 
@@ -331,14 +292,9 @@ const items = (rows: readonly Record<string, unknown>[]): readonly NewsItem[] =>
     exploitedAt: (row.exploited_at as string | null) ?? null,
   }));
 
-/** ISO 8601, `KEEP_DAYS` before `now`, by `seen_at`. */
-const cutoff = (now: Date): string => new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
-
 /** A feed not read for this long is gone from the list, which is how a removed one leaves. */
 const FORGET_DAYS = 7;
 
 const forgetCutoff = (now: Date): string => new Date(now.getTime() - FORGET_DAYS * 86_400_000).toISOString();
-
-const tombstoneCutoff = (now: Date): string => new Date(now.getTime() - TOMBSTONE_DAYS * 86_400_000).toISOString();
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));

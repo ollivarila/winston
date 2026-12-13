@@ -80,8 +80,7 @@ const empties = () => lines().filter(({ event }) => event === "news.feed_empty")
 it("logs one summary per cycle: feeds, fetched, fresh, duplicates, duration", async () => {
   quiet();
   const store = openNewsStore(":memory:");
-  // One of the two is in the store already, so the cycle counts it as a duplicate. Seen before the cycle, but inside
-  // the retention window, or opening the store would have dropped it.
+  // One of the two is in the store already, so the cycle counts it as a duplicate.
   store.insert({
     url: "https://example.org/1",
     source: "Yle News",
