@@ -41,7 +41,7 @@ The reasons are in [ADR 0007](adr/0007-github-access.md).
 1. Alerting → Contact points: add a webhook with URL `https://hooks.example.com/hooks/grafana`, method POST, and an HMAC secret (`openssl rand -hex 32`, also in `GRAFANA_WEBHOOK_SECRET`). Keep the default signature header and leave the timestamp header empty: with one, the signature differs and every alert is refused.
 2. Add a contact point for yourself too, not in winston's Discord channel. It gets what he cannot handle, such as being down.
 3. Notification policies: send `notify=winston` to his contact point and `notify=owner` to yours.
-4. Import [the alert rules](../deploy/grafana/winston-alerts.yml) over the API, since the import form only offers Prometheus datasources. Use a token of a service account with the Editor role, and the UID from the Loki datasource's page URL. The rules go to the folder `winston`; running it again replaces them:
+4. Import [the alert rules](../deploy/grafana/winston-alerts.yml) over the API, since the import form only offers Prometheus datasources. Import again after a deploy that adds a rule; repeating it is safe. Use a token of a service account with the Editor role, and the UID from the Loki datasource's page URL. The rules go to the folder `winston`; running it again replaces them:
 
 ```sh
 sed 's/^groups:/winston:/' deploy/grafana/winston-alerts.yml |
@@ -52,6 +52,14 @@ sed 's/^groups:/winston:/' deploy/grafana/winston-alerts.yml |
 ```
 
 The labels and annotations are all he sees of an alert, so a rule for another service should carry its error in them, and the label `notify=winston`.
+
+## News
+
+Nothing to configure: the sources are in the code, and the store is a file, `news.sqlite`, in the data directory, created on first start. It belongs to winston's user like the rest of that directory.
+
+The news reader runs as the `news` publisher unit, `systemctl --user enable --now winston-publisher@news`. It needs nothing else, and nothing needs it: it publishes nothing yet. Check it with `journalctl --user -u winston-publisher@news` for the line each cycle logs, or ask `news_status` in Discord.
+
+Its alert rule is new, so import the rules again after the first deploy, as below: until then, a reader that stops is only visible in those logs.
 
 ## Deploy
 
