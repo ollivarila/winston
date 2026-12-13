@@ -16,6 +16,7 @@ import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
 import { GoalExtension } from "../features/goal/extension.ts";
 import { createGrafanaExtension } from "../features/grafana/extension.ts";
+import { createLogsExtension } from "../features/logs/extension.ts";
 import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
 import { createNewsExtension } from "../features/news/extension.ts";
@@ -62,6 +63,7 @@ await using winston = await startWinston(
       createMemoryExtension(memories),
       createWebSearchExtension(createExa(config.exaApiKey)),
       createNewsExtension(news),
+      ...(config.logs ? [createLogsExtension(config.logs)] : []),
     ],
     // Only the root conversation talks to people, schedules work, starts subagents and has goals.
     rootExtensions: [

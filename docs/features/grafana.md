@@ -1,7 +1,7 @@
 # Feature: Grafana
 
 **PRD:** [PRD](../prd.md) · **Related:** [Webhook](webhook.md) ·
-[GitHub](github.md) · [Observability](observability.md) ·
+[GitHub](github.md) · [Logs](logs.md) · [Observability](observability.md) ·
 [ADR 0003: Webhooks](../adr/0003-webhooks.md)
 
 ## Overview
@@ -42,8 +42,9 @@ himself: the user only reviews and merges.
 ## Edge cases
 
 - **Forged alerts** — a request without Grafana's signature is refused.
-- **Little to go on** — he sees the alert's labels, annotations and values, not
-  the logs. A rule has to carry the error in its labels or annotations.
+- **Little to go on** — he sees the alert's labels, annotations and values. He can
+  look up his own logs, but not those of other services. A rule about one of them
+  has to carry the error in its labels or annotations.
 - **He is down** — he cannot repair what keeps him from running, such as a crash
   at startup or a model provider that is down. Alerts should also reach the user
   another way.
@@ -56,5 +57,5 @@ himself: the user only reviews and merges.
 
 ## Non-goals
 
-Reacting to resolved alerts, restarting services, reading logs, changing alert
-rules, and merging his own fixes.
+Reacting to resolved alerts, restarting services, reading the logs of other
+services, changing alert rules, and merging his own fixes.

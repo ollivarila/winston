@@ -53,6 +53,10 @@ sed 's/^groups:/winston:/' deploy/grafana/winston-alerts.yml |
 
 The labels and annotations are all he sees of an alert, so a rule for another service should carry its error in them, and the label `notify=winston`.
 
+## Logs
+
+Optional. Set `LOKI_URL` in the env file to the Loki his logs are shipped to, and winston can query them himself. He reads the stream with `syslog_identifier="winston"`, which the units set.
+
 ## Metrics
 
 Optional. Set `METRICS_HOST` and `METRICS_PORT` in the env file to an address that only Prometheus can reach: there is no authentication. Then add a scrape job:
