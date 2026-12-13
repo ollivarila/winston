@@ -49,8 +49,10 @@ groups:
     interval: 5m
     rules:
       - alert: News ingestion broken
+        # `absent_over_time` rather than `count_over_time(...) == 0`: a LogQL selector with no matching streams yields no
+        # sample at all, so a count compared to zero is empty too and never fires. Absent is the whole point here.
         expr: |
-          sum(count_over_time({syslog_identifier="winston"} |= `"event":"news.poll"` [1h])) == 0
+          absent_over_time({syslog_identifier="winston"} |= `"event":"news.poll"` [1h])
           or
           sum by (feed) (count_over_time({syslog_identifier="winston"} |= `"event":"news.feed_failed"` | json feed [30m])) >= 3
         labels:

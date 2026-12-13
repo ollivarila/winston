@@ -44,10 +44,27 @@ const catalogue = (...added: string[]) =>
 
 const item = (id: number) => `<item><title>Story ${id}</title><link>https://example.org/${id}</link></item>`;
 
+/** The CVE API's address for a page, built as the code builds it, so a fixture matches it exactly. */
+const nvdPage = (startIndex: number, start = "2026-12-13T09:00:00.000Z", end = "2026-12-13T10:00:00.000Z") =>
+  `${FEEDS.find(({ parser }) => parser === "nvd")?.url}?${new URLSearchParams({
+    lastModStartDate: start,
+    lastModEndDate: end,
+    resultsPerPage: "2000",
+    startIndex: String(startIndex),
+  })}`;
+
 const quiet = () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 };
+
+/** Every line logged, whichever stream it went to, so a level can be asserted rather than assumed. */
+const lines = (): { level: string; event: string; feed?: string }[] =>
+  [console.log, console.warn, console.error]
+    .flatMap((stream) => vi.mocked(stream).mock.calls.map(([written]) => String(written)))
+    .map((written) => JSON.parse(written) as { level: string; event: string; feed?: string })
+    .filter(({ level }) => level !== undefined);
 
 /** The `news.poll` lines logged, in order. The poller also reads once as it starts, so the last one is the explicit read. */
 const polls = (): (PollSummary & { event: string })[] =>
@@ -56,17 +73,9 @@ const polls = (): (PollSummary & { event: string })[] =>
     .mock.calls.map(([written]) => JSON.parse(String(written)) as PollSummary & { event: string })
     .filter(({ event }) => event === "news.poll");
 
-const failures = () =>
-  vi
-    .mocked(console.error)
-    .mock.calls.map(([written]) => JSON.parse(String(written)) as { event: string; feed: string })
-    .filter(({ event }) => event === "news.feed_failed");
+const failures = () => lines().filter(({ event }) => event === "news.feed_failed");
 
-const empties = () =>
-  vi
-    .mocked(console.log)
-    .mock.calls.map(([written]) => JSON.parse(String(written)) as { event: string; feed: string })
-    .filter(({ event }) => event === "news.feed_empty");
+const empties = () => lines().filter(({ event }) => event === "news.feed_empty");
 
 it("logs one summary per cycle: feeds, fetched, fresh, duplicates, duration", async () => {
   quiet();
@@ -272,5 +281,139 @@ it("waits before its first read, so a unit that is still starting does no networ
   store.close();
 
   expect(fetched).toBeGreaterThan(0);
+  vi.restoreAllMocks();
+});
+
+it("logs a feed that failed as a warning, not an error, so one hiccup starts no paid run", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [yle]: () => new Response("nope", { status: 503 }) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(
+    lines()
+      .filter(({ event }) => event === "news.feed_failed")
+      .map(({ level }) => level),
+  ).toEqual(["warn"]);
+  vi.restoreAllMocks();
+});
+
+it("calls the front page failed when none of its stories could be fetched", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const base = FEEDS[0].url;
+  const poller = startNewsPoller(store, {
+    fetch: serve({
+      [base]: () => Response.json([1, 2, 3]),
+      // The list answers, every story does not: a broken feed, not a quiet one.
+      [base.replace(/topstories\.json$/, "item/1.json")]: () => new Response("gone", { status: 502 }),
+      [base.replace(/topstories\.json$/, "item/2.json")]: () => new Response("gone", { status: 502 }),
+      [base.replace(/topstories\.json$/, "item/3.json")]: () => new Response("gone", { status: 502 }),
+    }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(polls().at(-1)?.feedsFailed).toEqual(["Hacker News"]);
+  vi.restoreAllMocks();
+});
+
+it("accepts the front page when some stories are gone, which is normal", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const base = FEEDS[0].url;
+  const poller = startNewsPoller(store, {
+    fetch: serve({
+      [base]: () => Response.json([1, 2]),
+      // A story deleted between the list and the read answers null, which is not a failure.
+      [base.replace(/topstories\.json$/, "item/1.json")]: () => new Response("null"),
+      [base.replace(/topstories\.json$/, "item/2.json")]: () =>
+        Response.json({ id: 2, type: "story", title: "Story 2" }),
+    }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(polls().at(-1)?.feedsFailed).toEqual([]);
+  vi.restoreAllMocks();
+});
+
+/** One CVE in an answer that says there are three, so a reader must ask again. */
+const one = (id: number) =>
+  Response.json({
+    totalResults: 3,
+    vulnerabilities: [
+      {
+        cve: {
+          id: `CVE-2026-${id}`,
+          descriptions: [{ lang: "en", value: "A flaw" }],
+          published: "2026-12-13T10:00:00.000",
+        },
+      },
+    ],
+  });
+
+it("pages the CVE API until it has every result, rather than losing what is past the first page", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  // Three results in total, one per page: a 2000-per-page API that has more than a page would say so this way.
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [nvdPage(0)]: () => one(100), [nvdPage(2_000)]: () => one(101), [nvdPage(4_000)]: () => one(102) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  const stored = await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(new Set(stored.map(({ title }) => title))).toEqual(new Set(["CVE-2026-100", "CVE-2026-101", "CVE-2026-102"]));
+  vi.restoreAllMocks();
+});
+
+it("reads a CVE time with no zone as UTC, whatever zone the host is in", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const poller = startNewsPoller(store, {
+    fetch: serve({
+      [nvdPage(0)]: () =>
+        Response.json({
+          totalResults: 1,
+          vulnerabilities: [
+            {
+              cve: {
+                id: "CVE-2026-200",
+                descriptions: [{ lang: "en", value: "A flaw" }],
+                published: "2026-12-13T11:17:41.350",
+              },
+            },
+          ],
+        }),
+    }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  const stored = await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  // 11:17 UTC, not 11:17 in whatever zone the test runs in.
+  expect(stored[0]?.publishedAt).toBe("2026-12-13T11:17:41.350Z");
   vi.restoreAllMocks();
 });

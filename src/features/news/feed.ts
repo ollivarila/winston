@@ -6,6 +6,8 @@ export type FeedEntry = {
   readonly summary: string | null;
   /** ISO 8601, as the feed gave it; null if it gave none. */
   readonly publishedAt: string | null;
+  /** When CISA added it as exploited; only its catalogue has it. */
+  readonly exploitedAt?: string;
 };
 
 /** The feed's entries in document order. Throws if `xml` is not RSS or Atom. */
@@ -37,7 +39,10 @@ export const normalizeUrl = (raw: string): string => {
   url.hash = "";
   url.hostname = url.hostname.toLowerCase();
   url.protocol = url.protocol.toLowerCase();
-  for (const key of url.searchParams.keys()) {
+  // Over a snapshot, so lint's `no-useless-spread` is wrong here: deleting while iterating the live params skips the
+  // next key, leaving some tracking params in.
+  // oxlint-disable-next-line unicorn/no-useless-spread
+  for (const key of [...url.searchParams.keys()]) {
     if (TRACKING.test(key)) url.searchParams.delete(key);
   }
   const withoutSlash = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
@@ -51,16 +56,28 @@ const element = (xml: string, name: string): string | undefined => {
   return match ? text(match[1] ?? "") : undefined;
 };
 
-/** The text of a fragment: marked-up content as plain text, and entities resolved. */
+/** An element's text with the entities resolved, for what is used as a value rather than read as prose. */
+const attribute = (xml: string, name: string): string | undefined => {
+  const match = new RegExp(`<(?:\\w+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?${name}>`).exec(xml);
+  return match ? resolveEntities(stripCdata(match[1] ?? "")).trim() : undefined;
+};
+
+/**
+ * The text of a fragment: marked-up content as plain text, and entities resolved. A summary often carries its HTML
+ * escaped (`&lt;p&gt;`), so the markup is stripped once after resolving and once more after stripping: whichever
+ * shape it came in, what is left is prose.
+ */
 const text = (fragment: string): string =>
-  resolveEntities(
-    stripCdata(fragment)
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<[^>]+>/g, " "),
-  )
+  resolveEntities(plain(resolveEntities(plain(stripCdata(fragment)))))
     .replace(/\s+/g, " ")
     .trim();
+
+/** A fragment with its markup taken out, whatever shape that markup came in. */
+const plain = (value: string): string =>
+  value
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ");
 
 /** CDATA sections keep their content as it is, markup and entities included. */
 const stripCdata = (fragment: string): string => {
@@ -92,7 +109,7 @@ const RSS_ITEM = /<(?:\w+:)?item(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?item>/g;
 const ATOM_ENTRY = /<(?:\w+:)?entry(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?entry>/g;
 /** What an item means, if it says where it is and what it is. An item without a link cannot be deduplicated. */
 const parseEntry = (fragment: string): FeedEntry | undefined => {
-  const link = normalizeUrl(atomLink(fragment) ?? element(fragment, "link") ?? "");
+  const link = normalizeUrl(linkOf(fragment) ?? "");
   const title = element(fragment, "title") ?? "";
   if (!/^[a-z][a-z\d+.-]*:/i.test(link) || title === "") return undefined;
   return {
@@ -100,15 +117,28 @@ const parseEntry = (fragment: string): FeedEntry | undefined => {
     link,
     summary: element(fragment, "description") ?? element(fragment, "summary") ?? element(fragment, "content") ?? null,
     publishedAt: date(
-      element(fragment, "pubDate") ?? element(fragment, "published") ?? element(fragment, "updated") ?? "",
+      attribute(fragment, "pubDate") ??
+        attribute(fragment, "published") ??
+        attribute(fragment, "updated") ??
+        // DW and other RSS 1.0 feeds date their items this way and carry no pubDate.
+        attribute(fragment, "date") ??
+        "",
     ),
   };
 };
 
-/** Atom gives the link in an attribute rather than as text. */
-const atomLink = (fragment: string): string | undefined =>
-  /<(?:\w+:)?link\b[^>]*\brel=["']?alternate["']?[^>]*\bhref=["']([^"']+)["']/i.exec(fragment)?.[1] ??
-  /<(?:\w+:)?link\b[^>]*\bhref=["']([^"']+)["'][^>]*?(?:\brel=["']?alternate["']?)?[^>]*>/i.exec(fragment)?.[1];
+/**
+ * Where an entry leads. Atom puts it in an attribute, and a feed may carry several `link` elements (its own `rel="self"`
+ * included), so the alternate one wins and one with no `rel` is next; `self` and the like are never the entry.
+ */
+const linkOf = (fragment: string): string | undefined => {
+  const links = [...fragment.matchAll(/<(?:\w+:)?link\b([^>]*)>/gi)].map(([, attrs]) => ({
+    rel: /\brel\s*=\s*["']([^"']+)["']/i.exec(attrs ?? "")?.[1]?.toLowerCase() ?? "",
+    href: resolveEntities(/\bhref\s*=\s*["']([^"']+)["']/i.exec(attrs ?? "")?.[1] ?? ""),
+  }));
+  const rel = (value: string) => links.find((link) => link.rel === value && link.href)?.href;
+  return rel("alternate") ?? links.find((link) => link.rel === "" && link.href)?.href ?? element(fragment, "link");
+};
 
 /** RFC 822, as RSS writes it, or ISO 8601, as Atom does. */
 const date = (value: string): string | null => {

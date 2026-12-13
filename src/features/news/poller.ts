@@ -6,11 +6,18 @@ import type { NewsFeed, NewsItem, NewsStore } from "./store.ts";
 /** The stories read per poll; the front page holds more, the rest is picked up later if still there. */
 const HN_STORIES = 30;
 
-/** The entries taken from a feed that lists more than the news: the rest is archive, and the store is not one. */
-const MAX_ENTRIES = 50;
+/**
+ * The entries taken from a feed that lists more than the news: the rest is archive, and the store is not one. High
+ * enough for the biggest daily batch, which is arXiv's, around 1000 papers a day in a busy category; a poll that runs
+ * every 10 minutes takes them across several reads anyway, since the cap applies per read.
+ */
+const MAX_ENTRIES = 1_000;
 
-/** CVEs read per poll, newest first. NVD gives about 3500 modifications a day, so a page is all this can use. */
-const NVD_PER_PAGE = 200;
+/** The most the CVE API gives in one answer. Anything beyond it is asked for in another page. */
+const NVD_PER_PAGE = 2_000;
+
+/** Pages read per poll of the CVE API, so a day of NVD's modifications is covered without ever asking for dozens. */
+const NVD_MAX_PAGES = 5;
 
 /** What a first read of the catalogue takes: the newest additions, not the whole history. */
 const KEV_FIRST_READ = 10;
@@ -218,7 +225,10 @@ const pollOnce = async (
       entries = await read(feed, fetch, since, at);
       for (const entry of entries) {
         const item = toItem(feed, entry, at);
-        if (store.insert(item)) stored.push(item);
+        // An address already stored is not new, but what came with it can be: a CVE NVD saw first is still one CISA
+        // knows to be exploited, which is a fact worth keeping on the row that is already there.
+        const { inserted, changed } = store.insert(item, { exploitedAt: entry.exploitedAt ?? null });
+        if (inserted || changed) stored.push(item);
       }
       store.recordPoll(feed.name, {}, at);
       // A feed that answers with nothing is broken quietly; it is worth saying so once.
@@ -226,7 +236,8 @@ const pollOnce = async (
     } catch (error) {
       failed.push(feed.name);
       store.recordPoll(feed.name, { error }, at);
-      log.error("news.feed_failed", { feed: feed.name, url: feed.url, error });
+      // A warning, not an error: one feed having a bad morning is not something to start a paid run over.
+      log.warn("news.feed_failed", { feed: feed.name, url: feed.url, error });
     }
     fetched += entries.length;
   });
@@ -253,14 +264,14 @@ const pool = async <T>(items: readonly T[], limit: number, work: (item: T) => Pr
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 };
 
-/** The feeds that have never answered, or have not for `STALE_MS`. A feed read less than a day ago is given that long. */
+/**
+ * The feeds that have not answered for `STALE_MS`, and the ones that have never answered at all. Keyed on the last
+ * answer only: `lastPolledAt` moves on every attempt, so using it would call a feed that only ever fails healthy.
+ */
 const staleFeeds = (store: NewsStore, at: Date): readonly string[] =>
   store
     .feedHealth()
-    .filter(({ lastOkAt, lastPolledAt }) => {
-      const last = Date.parse(lastOkAt ?? lastPolledAt ?? "") || 0;
-      return at.getTime() - last > STALE_MS;
-    })
+    .filter(({ lastOkAt }) => at.getTime() - (Date.parse(lastOkAt ?? "") || 0) > STALE_MS)
     .map(({ name }) => name)
     .toSorted();
 
@@ -272,16 +283,17 @@ const read = async (
   at: Date,
 ): Promise<readonly FeedEntry[]> => {
   if (feed.parser === "hn") return readHackerNews(feed.url, fetch);
-  const body = await get(feed.parser === "nvd" ? nvdUrl(since, at) : feed.url, fetch);
+  if (feed.parser === "nvd") return readNvd(since, at, fetch);
+  const body = await get(feed.url, fetch);
   if (feed.parser === "kev") return kevEntries(body, since);
-  if (feed.parser === "nvd") return nvdEntries(body);
   // A feed ordered newest first, as all of these are, keeps its newest ones and drops the archive.
   return parseFeed(body).slice(0, MAX_ENTRIES);
 };
 
 /**
- * The front page as entries: ids first, then each story. A story that is gone by the time it is read is left out, not
- * counted as a failure.
+ * The front page as entries: ids first, then each story. A story that is gone by the time it is read is not a failure,
+ * it returns `null`. A story that could not be fetched is, and the feed counts as failed when none of them could be:
+ * the front page answering and every story request failing is a broken feed, not a quiet one.
  */
 const readHackerNews = async (url: string, fetch: typeof globalThis.fetch): Promise<readonly FeedEntry[]> => {
   const ids = (JSON.parse(await get(url, fetch)) as readonly unknown[]).slice(0, HN_STORIES);
@@ -292,10 +304,15 @@ const readHackerNews = async (url: string, fetch: typeof globalThis.fetch): Prom
         .catch(() => undefined),
     ),
   );
-  return items.flatMap((item) => {
+  const entries = items.flatMap((item) => {
     const entry = hnEntry(item);
     return entry ? [entry] : [];
   });
+  // Every id failed to arrive: nothing came back, and the ids themselves prove the front page had something to offer.
+  if (entries.length === 0 && ids.length > 0 && items.every((item) => item === undefined)) {
+    throw new Error(`No story of ${String(ids.length)} could be fetched from ${url}`);
+  }
+  return entries;
 };
 
 /** One HN item: the story itself, or the article it points to. A comment or a deleted story is not news. */
@@ -334,43 +351,62 @@ const kevEntries = (body: string, since: Date | undefined): readonly FeedEntry[]
     link: `${NVD_DETAIL}${vulnerability.cveID}`,
     summary: vulnerability.summary,
     publishedAt: vulnerability.dateAdded,
+    // The same address the CVE API uses, so this marks that row rather than being a second one.
+    exploitedAt: vulnerability.dateAdded ?? undefined,
   }));
 };
 
-/** The CVE API's own path for what changed since the last read, or the last hour if it has never been read. */
-const nvdUrl = (since: Date | undefined, at: Date): string => {
-  const end = at;
+/** The CVE API's path for what changed since the last read, or the last hour if it has never been read. */
+const nvdUrl = (since: Date | undefined, at: Date, startIndex = 0): string => {
   const start = new Date(
     Math.max((since ?? new Date(at.getTime() - NVD_FIRST_WINDOW_MS)).getTime(), at.getTime() - NVD_MAX_WINDOW_MS),
   );
   const query = new URLSearchParams({
     lastModStartDate: start.toISOString(),
-    lastModEndDate: end.toISOString(),
+    lastModEndDate: at.toISOString(),
     resultsPerPage: String(NVD_PER_PAGE),
+    startIndex: String(startIndex),
   });
   return `${NVD_API}?${query}`;
 };
 
-/** The CVEs the page holds, newest change first. A CVE changed again is the same item, since it has the same url. */
-const nvdEntries = (body: string): readonly FeedEntry[] => {
-  const { vulnerabilities } = JSON.parse(body) as { vulnerabilities?: readonly { cve?: Record<string, unknown> }[] };
-  return (vulnerabilities ?? [])
-    .flatMap(({ cve }) => {
-      const cveID = typeof cve?.id === "string" ? cve.id : undefined;
-      const description = englishDescription(cve?.descriptions);
-      if (!cveID || !description) return [];
-      return [
-        {
-          title: cveID,
-          link: `${NVD_DETAIL}${cveID}`,
-          summary: description,
-          publishedAt: iso(cve?.published),
-        },
-      ];
-    })
-    .toSorted((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""))
-    .slice(0, NVD_PER_PAGE);
+/**
+ * The CVEs changed in the window, page by page until the API has given all of them. The API answers at most
+ * `NVD_PER_PAGE` per call, and a day of NVD's modifications is several pages, so one page would silently lose the rest.
+ */
+const readNvd = async (
+  since: Date | undefined,
+  at: Date,
+  fetch: typeof globalThis.fetch,
+): Promise<readonly FeedEntry[]> => {
+  const entries: FeedEntry[] = [];
+  for (let page = 0; page < NVD_MAX_PAGES; page += 1) {
+    const body = await get(nvdUrl(since, at, page * NVD_PER_PAGE), fetch);
+    const { vulnerabilities = [], totalResults = 0 } = JSON.parse(body) as {
+      vulnerabilities?: readonly { cve?: Record<string, unknown> }[];
+      totalResults?: number;
+    };
+    entries.push(...nvdEntries(vulnerabilities));
+    if (entries.length >= totalResults || vulnerabilities.length === 0) break;
+  }
+  return entries;
 };
+
+/** The CVEs a page holds. A CVE changed again is the same item, since it has the same url. */
+const nvdEntries = (vulnerabilities: readonly { cve?: Record<string, unknown> }[]): readonly FeedEntry[] =>
+  vulnerabilities.flatMap(({ cve }) => {
+    const cveID = typeof cve?.id === "string" ? cve.id : undefined;
+    const description = englishDescription(cve?.descriptions);
+    if (!cveID || !description) return [];
+    return [
+      {
+        title: cveID,
+        link: `${NVD_DETAIL}${cveID}`,
+        summary: description,
+        publishedAt: utcIso(cve?.published),
+      },
+    ];
+  });
 
 /** What of the catalogue is worth storing: the vulnerability, where it is and what it does. */
 const kevCatalogue = (body: string): readonly KevVulnerability[] => {
@@ -407,10 +443,21 @@ const englishDescription = (descriptions: unknown): string | null => {
   return typeof english?.value === "string" ? english.value : null;
 };
 
-/** ISO 8601, or null if it is not a date. NVD writes no time zone, which is UTC. */
+/** ISO 8601, or null if it is not a date. */
 const iso = (value: unknown): string | null => {
   const parsed = typeof value === "string" ? new Date(value) : new Date(NaN);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+};
+
+/**
+ * ISO 8601, reading a time with no zone as UTC. NVD writes `2026-12-13T11:17:41.350` and means UTC; `new Date` would
+ * read that in the host's zone, which is only right when the host happens to be UTC. A value that already says its zone
+ * (`...Z`, `...+02:00`) is left to the platform.
+ */
+const utcIso = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const zoneless = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value);
+  return iso(zoneless ? `${value}Z` : value);
 };
 
 const toItem = (feed: { readonly name: string }, entry: FeedEntry, at: Date): NewsItem => ({

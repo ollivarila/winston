@@ -1671,7 +1671,8 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum(count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json fresh [$__interval]))"
+                      "expr": "sum(sum_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json | unwrap fresh [$__interval]))",
+                      "legendFormat": "new items"
                     }
                   }
                 }
@@ -1773,7 +1774,7 @@
       "spec": {
         "id": 28,
         "title": "News feeds stale or failing",
-        "description": "Polls that named a stale or failing feed, in the last poll summary. Anything above zero needs a look.",
+        "description": "Polls that named a stale or failing feed. Anything above zero needs a look.",
         "links": [],
         "data": {
           "kind": "QueryGroup",
@@ -1789,7 +1790,7 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum(count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json stale, feedsFailed | label_format names=`{{concat .stale .feedsFailed}}` | names!=\\\"\\\" [$__range])) or vector(0)",
+                      "expr": "sum(count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json stale, feedsFailed | line_format `{{.stale}};{{.feedsFailed}}` |~ `\\\"[^\\\\]]+` [$__range])) or vector(0)",
                       "queryType": "instant"
                     }
                   }

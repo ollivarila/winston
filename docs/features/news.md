@@ -51,9 +51,13 @@ records when it last answered.
 **US-2**
 
 - Everything read is in one store that is his own, separate from his
-  conversation. Items older than 30 days are dropped.
+  conversation. Items published more than 30 days ago are dropped, and an
+  address that was dropped is remembered for a while longer, so a feed that
+  still lists it does not make it news again.
 - An item keeps where it leads, which source and what kind of source, its title,
-  its summary, when it was published and when he first saw it.
+  its summary, when it was published, when he first saw it, and whether CISA
+  counts it as exploited. A CVE the CVE feed saw first and the catalogue later
+  calls exploited is one item, with that marked on it.
 - Each source also keeps what its last read did: when it was read, when it last
   answered, and the last error.
 
@@ -62,7 +66,8 @@ records when it last answered.
 - Every cycle logs one line: how many sources were read, which failed, how many
   items they gave, how many were new, how many were already stored, and how long
   it took.
-- A source that fails is logged by name and the rest of the cycle goes on.
+- A source that fails is logged by name as a warning, and the rest of the cycle
+  goes on. It is not an error, so it does not start a run of his.
 - A source that answers with nothing is logged too: a source that goes quiet is
   broken, not calm.
 - A source that has not answered for a day is listed as stale in the next cycle's

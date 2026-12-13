@@ -96,7 +96,7 @@ it("reads while the poller has the same file open for writing", () => {
       publishedAt: null,
       seenAt: at.toISOString(),
     }),
-  ).toBe(true);
+  ).toEqual({ inserted: true, changed: false });
   reader.close();
   poller.close();
 });

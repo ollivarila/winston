@@ -10,12 +10,13 @@ const STALE_MS = 86_400_000;
  * nothing is silent by nature, so it needs one place to ask: which feeds answered lately, which failed, and how much
  * is stored.
  *
- * The reader belongs to the poller in another process. It is undefined until that process has run once, and reading a
- * store that is no longer there fails: both are answered as a state to report, never as an error, since the question
- * is whether ingestion works and "never started" is an answer.
+ * `read` opens a store, if there is one, and gives back something that closes it: the connection is held for the one
+ * answer and closed after, so asking twice does not leave one open. Reading a store that is gone, or that cannot be
+ * opened, is answered as a state, never thrown at the model, since the question is whether ingestion works and
+ * "never started" is an answer.
  */
 export const createNewsExtension = (
-  reader: () => NewsReader | undefined,
+  read: () => NewsReader | undefined,
   now: () => Date = () => new Date(),
 ): Extension =>
   defineExtension({
@@ -27,15 +28,20 @@ export const createNewsExtension = (
           "Shows how the news feeds are doing: each feed, when it last answered, its last error and how many items it has given, plus the feeds that are stale or failing. Use it when asked whether news ingestion works.",
         parameters: compile(obj({})),
         replay: "safe",
-        execute: async () => ({ output: [{ type: "text" as const, text: newsReport(reader(), now()) }] }),
+        execute: async () => ({ output: [{ type: "text" as const, text: newsReport(read, now()) }] }),
       }),
     ],
   });
 
-/** What `news_status` answers: a line of totals, then one line per feed, since that is what the answer is read for. */
-export const newsReport = (reader: NewsReader | undefined, at: Date): string => {
-  if (!reader) return "News ingestion has not started: no news store yet. The poller writes it on its first run.";
+/**
+ * What `news_status` answers: a line of totals, then one line per feed, since that is what the answer is read for. The
+ * store is opened here and closed with the answer, and every way it can fail — missing, locked, half-written, gone
+ * between opening and reading — is reported as text, so the tool never turns into an exception.
+ */
+export const newsReport = (open: () => NewsReader | undefined, at: Date): string => {
   try {
+    using reader = open();
+    if (!reader) return "News ingestion has not started: no news store yet. The poller writes it on its first run.";
     return report(reader, at);
   } catch (error) {
     // A store that cannot be read is a poller that is broken, which is what the question was about.
