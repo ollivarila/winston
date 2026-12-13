@@ -41,7 +41,7 @@ export const createNewsExtension = (
           "Shows how the news feeds are doing: each feed, when it last answered, its last error and how many items it has given, plus the feeds that are failing, stale (no answer for a day) or quiet (they answer, but list nothing from the last 30 days: they may have moved). Use it when asked whether news ingestion works.",
         parameters: compile(obj({})),
         replay: "safe",
-        execute: async () => ({ output: [{ type: "text" as const, text: newsReport(read, now()) }] }),
+        execute: async () => text(newsReport(read, now())),
       }),
     ],
   });

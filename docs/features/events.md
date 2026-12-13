@@ -41,6 +41,8 @@ accepted is lost. This is what lets him act without being prompted.
 
 - **Invalid or too large** — refused for good and logged, so it does not hold up
   later events. The limit is 1 MiB.
+- **Text that looks like an event** — an event can quote strangers, such as a news
+  title. The quoted text cannot end the event or pass for another one.
 - **Forged events** — programs he runs cannot send any, since they run as another
   user.
 

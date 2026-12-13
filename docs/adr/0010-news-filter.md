@@ -14,7 +14,8 @@ himself. Something cheap has to decide which ones are worth it.
 
 ### A decision model judges each item
 
-Jev 1.14 by TypeSafe, over OpenRouter's Decisions API. It answers a yes/no question
+Jev 1.14 by TypeSafe, over OpenRouter, with the same library as the agent's
+own model. It answers a yes/no question
 with a probability instead of text, so there is nothing to parse, and a limit can
 be tuned on logged numbers. It costs $0.042 per million input tokens and nothing
 for output: 5000 items of 500 tokens are about $0.10.
@@ -55,7 +56,7 @@ it again after a failure is then recognized as a duplicate.
 
 ## Consequences
 
-- The API is alpha and may change. If it fails, news waits and the owner is told.
+- If the model fails, news waits and the owner is told.
 - Jev gives no reasons. Why an item passed can only be guessed from the text.
 - The limit of 0.7 is a guess until there are logs. Another model needs another
   limit, since probabilities differ between models.

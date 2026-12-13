@@ -1,3 +1,5 @@
+import { createModels } from "@earendil-works/pi-ai/models";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type { NewsItem } from "./store.ts";
 
 const MODEL = "typesafe/jev-1.14";
@@ -6,25 +8,28 @@ const TIMEOUT_MS = 15_000;
 /** A summary is sometimes the whole article; its start is enough to judge it, and the model is paid by input. */
 const MAX_SUMMARY_CHARS = 1_000;
 
-/** Says how well an item fits the filter `prompt`. Throws when the model gives no answer. */
+/** Says how well an item fits the filter `prompt`. Throws when the model cannot be asked. */
 export type NewsJudge = (item: NewsItem, prompt: string, signal: AbortSignal) => Promise<Judgement>;
 
 type Judgement = {
-  /** 0 to 1: how likely the item is one to send. */
-  readonly relevance: number;
+  /** 0 to 1: how likely the item is one to send. Undefined if the model answered, but would not judge this item. */
+  readonly relevance: number | undefined;
   readonly inputTokens: number;
   readonly costUsd: number;
 };
 
 /** Asks a decision model on OpenRouter: it answers with a probability, not with text. */
-export const createNewsJudge =
-  (apiKey: string, baseUrl = "https://openrouter.ai/api/alpha"): NewsJudge =>
-  async ({ source, title, summary, publishedAt, exploitedAt }, prompt, signal) => {
-    const response = await fetch(`${baseUrl}/decisions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
+export const createNewsJudge = (apiKey: string, baseUrl?: string): NewsJudge => {
+  const models = createModels();
+  models.setProvider(openrouterProvider());
+  const known = models.getModelOfType("classifier", "openrouter", MODEL);
+  if (!known) throw new Error(`Unknown decision model: ${MODEL}`);
+  const model = baseUrl ? { ...known, baseUrl } : known;
+
+  return async ({ source, title, summary, publishedAt, exploitedAt }, prompt, signal) => {
+    const { answers, usage, errorMessage } = await models.classify(
+      model,
+      {
         state: {
           source,
           title,
@@ -32,23 +37,26 @@ export const createNewsJudge =
           published: publishedAt ?? "unknown",
           ...(exploitedAt ? { exploited_since: exploitedAt } : {}),
         },
-        questions: { relevant: { type: "noul", instructions: question(prompt) } },
-      }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
-    });
-    if (!response.ok)
-      throw new Error(`/decisions answered ${response.status}: ${(await response.text()).slice(0, 500)}`);
-    const { answers, usage } = (await response.json()) as DecisionsResponse;
-    const answer = answers?.relevant;
-    // It will not answer about this item, however often it is asked.
-    const relevance = answer?.type === "refusal" ? 0 : answer?.noul;
-    if (typeof relevance !== "number") throw new Error("/decisions answered without a probability");
-    return { relevance, inputTokens: usage?.input_tokens ?? 0, costUsd: usage?.cost ?? 0 };
+        questions: {
+          relevant: {
+            type: "bool",
+            instructions: question(prompt),
+            criteria: { true: "The criteria let it through", false: "The criteria keep it out, or do not mention it" },
+          },
+        },
+      },
+      // No retries: what fails is asked again after the next read, and the caller counts failures.
+      { apiKey, signal, timeoutMs: TIMEOUT_MS, maxRetries: 0 },
+    );
+    const answer = answers.relevant;
+    // Only a request that was answered has usage. Without an answer in it, the model refused.
+    if (!usage) throw new Error(errorMessage ?? "The decision model gave no answer");
+    return {
+      relevance: answer?.type === "bool" ? answer.probability : undefined,
+      inputTokens: usage.totalTokens - usage.output,
+      costUsd: usage.cost.total,
+    };
   };
-
-type DecisionsResponse = {
-  readonly answers?: { readonly relevant?: { readonly type?: string; readonly noul?: unknown } };
-  readonly usage?: { readonly input_tokens?: number; readonly cost?: number };
 };
 
 const question = (prompt: string): string => `Should the reader be told about this news item, by their criteria below?

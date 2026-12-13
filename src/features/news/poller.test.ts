@@ -230,8 +230,9 @@ it("takes the newest additions from the catalogue on its first read, not its who
     everyMs: 3_600_000,
     pollOnStart: false,
   });
-  const stored = await poller.poll();
+  await poller.poll();
   await poller[Symbol.asyncDispose]();
+  const stored = store.listRecent(new Date(0));
   store.close();
 
   // Ten at most, and the newest of them: a catalogue of 1800 entries is not a day's news.
@@ -262,12 +263,15 @@ it("asks only for what was added after the newest entry it has, so a quiet day c
 
   // The next day: the catalogue has not changed since, so nothing is new, and it must still be read properly.
   entries = ["2026-12-12"];
-  expect(await poller.poll()).toEqual([]);
+  const before = store.listRecent(new Date(0)).map(({ url }) => url);
+  await poller.poll();
+  expect(polls().at(-1)?.fresh).toBe(0);
 
   // A new addition is picked up, and only it.
   entries = ["2026-12-12", "2026-12-13"];
-  const fresh = await poller.poll();
+  await poller.poll();
   await poller[Symbol.asyncDispose]();
+  const fresh = store.listRecent(new Date(0)).filter(({ url }) => !before.includes(url));
   store.close();
 
   expect(fresh.map((stored) => [stored.url, stored.publishedAt])).toEqual([
@@ -395,8 +399,9 @@ it("pages the CVE API until it has every result, rather than losing what is past
     everyMs: 3_600_000,
     pollOnStart: false,
   });
-  const stored = await poller.poll();
+  await poller.poll();
   await poller[Symbol.asyncDispose]();
+  const stored = store.listRecent(new Date(0));
   store.close();
 
   expect(new Set(stored.map(({ title }) => title))).toEqual(new Set(["CVE-2026-100", "CVE-2026-101", "CVE-2026-102"]));
@@ -426,8 +431,9 @@ it("reads a CVE time with no zone as UTC, whatever zone the host is in", async (
     everyMs: 3_600_000,
     pollOnStart: false,
   });
-  const stored = await poller.poll();
+  await poller.poll();
   await poller[Symbol.asyncDispose]();
+  const stored = store.listRecent(new Date(0));
   store.close();
 
   // 11:17 UTC, not 11:17 in whatever zone the test runs in.
@@ -454,8 +460,9 @@ it("stores what a listed company disclosed once, in English when there is a choi
     now: () => new Date("2026-12-13T10:00:00Z"),
     pollOnStart: false,
   });
-  const stored = await poller.poll();
+  await poller.poll();
   await poller[Symbol.asyncDispose]();
+  const stored = store.listRecent(new Date(0));
   store.close();
 
   expect(stored.map(({ title, summary, publishedAt }) => ({ title, summary, publishedAt }))).toEqual([

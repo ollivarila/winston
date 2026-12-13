@@ -14,7 +14,7 @@ const MAX_JUDGED = 500;
 /** Items judged at the same time. */
 const CONCURRENCY = 8;
 
-/** After this many failures the model is down rather than one item odd, so the rest waits for the next read. */
+/** After this many failures in a row the model is down rather than one item odd, so the rest waits for the next read. */
 const MAX_FAILURES = 5;
 
 /** Events in any hour. Each one is a paid run that resends his conversation, so a burst of news must not be one of runs. */
@@ -43,7 +43,7 @@ type NewsDeliveryOptions = {
 export const createNewsDelivery =
   ({ store, filter, judge, publisher, now = () => new Date() }: NewsDeliveryOptions) =>
   async (signal: AbortSignal): Promise<void> => {
-    const skip = () => log.info("news.skipped", { items: store.skipUnsent(now()) });
+    const skip = () => log.info("news.skipped", { items: store.skipUnsent(now(), MIN_RELEVANCE) });
     if (!(await filter.isOn())) return skip();
     await judgeNew(store, filter, judge, now(), signal);
     if (signal.aborted) return;
@@ -74,26 +74,36 @@ const judgeNew = async (
   const started = Date.now();
   const prompt = await filter.read();
   const errors: unknown[] = [];
+  let inARow = 0;
+  let down = false;
   const total = { judged: 0, passed: 0, inputTokens: 0, costUsd: 0 };
   const waiting = store.unjudged(at, MAX_JUDGED);
   await pool(waiting, CONCURRENCY, async (item) => {
-    if (signal.aborted || errors.length >= MAX_FAILURES) return;
+    if (signal.aborted || down) return;
     // Asked for each item: turned off means no more cost, not after the hundreds that may be left.
     if (!(await filter.isOn())) return;
     try {
-      const { relevance, inputTokens, costUsd } = await judge(item, prompt, signal);
+      const { relevance: verdict, inputTokens, costUsd } = await judge(item, prompt, signal);
+      // It will not judge this one however often it is asked.
+      const refused = verdict === undefined;
+      const relevance = verdict ?? 0;
       store.setRelevance(item.url, relevance);
+      inARow = 0;
       const passed = relevance >= MIN_RELEVANCE;
       total.judged += 1;
       total.passed += Number(passed);
       total.inputTokens += inputTokens;
       total.costUsd += costUsd;
-      log.info("news.judged", { source: item.source, title: item.title, url: item.url, relevance, passed });
+      log.info("news.judged", { source: item.source, title: item.title, url: item.url, relevance, passed, refused });
     } catch (error) {
-      if (!signal.aborted) errors.push(error);
+      if (signal.aborted) return;
+      errors.push(error);
+      store.recordFailure(item.url);
+      inARow += 1;
+      down ||= inARow >= MAX_FAILURES;
     }
   });
-  if (errors.length > 0) log.warn("news.filter_failed", { failures: errors.length, error: errors[0] });
+  if (errors.length > 0) log.warn("news.filter_failed", { failures: errors.length, down, error: errors[0] });
   log.info("news.filter", {
     ...total,
     failed: errors.length,

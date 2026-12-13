@@ -70,10 +70,10 @@ groups:
           summary: "The news feed {{ $labels.feed }} answers, but lists nothing from the last 30 days: it may have moved to another address"
 
       # Nothing reaches winston while the filter's model gives no answers. He cannot fix it: the provider is down, the key
-      # is refused or the credits are gone.
+      # is refused or the credits are gone. Only reads that gave up count: one odd item fails at every read.
       - alert: News filter failing
         expr: |
-          sum(count_over_time({syslog_identifier="winston"} |= `"event":"news.filter_failed"` [30m])) >= 3
+          sum(count_over_time({syslog_identifier="winston"} |= `"event":"news.filter_failed"` |= `"down":true` [30m])) >= 3
         labels:
           notify: owner
         annotations:
@@ -82,9 +82,10 @@ groups:
   - name: winston-cost
     interval: 30m
     rules:
+      # Every line with costUsd is money spent, whichever model it was.
       - alert: Winston cost
         expr: |
-          sum(sum_over_time({syslog_identifier="winston"} |~ `"event":"(model.response|news.filter)"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 5
+          sum(sum_over_time({syslog_identifier="winston"} |= `"costUsd"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 5
         labels:
           notify: owner
         annotations:

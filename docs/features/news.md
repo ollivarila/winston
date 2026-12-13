@@ -142,8 +142,8 @@ records when it last answered.
   while off are logged too.
 - The dashboard shows judged and passed items, what passed by source, and the
   filter's cost. That cost counts towards the daily cost alert.
-- The owner gets an alert when the filter fails in three reads within half an
-  hour.
+- The owner gets an alert when the filter's model was down in three reads within
+  half an hour.
 
 ## Edge cases
 
@@ -172,8 +172,11 @@ records when it last answered.
   cannot hold a lock a cycle needs or write to a store it does not own.
 - **No store yet** — `news_status` says the reader has not started, and one that
   cannot be read is reported as such, not as an error to the model.
-- **The filter's model is down** — the rest of that read's items wait for the
+- **The filter's model is down** — after 5 failures in a row, the rest of that read's
+  items wait for the
   next one, for up to a day. After that they are only kept.
+- **The model fails on one item** — it is tried again after the next read, behind
+  the others, so it does not hold them up.
 - **The model refuses an item** — it counts as not relevant.
 - **A source that floods, or many new sources at once** — 500 items are judged
   after a read, taking turns between the sources, and the rest after the next

@@ -25,7 +25,10 @@ let closeServer: () => Promise<unknown>;
 let deliver: () => Promise<void>;
 
 const noul = (probability: number) => ({
-  body: { answers: { relevant: { type: "noul", noul: probability } }, usage: { input_tokens: 100, cost: 0.5 } },
+  body: {
+    answers: { relevant: { type: "noul", noul: probability } },
+    usage: { input_tokens: 100, cost: 0.5, is_byok: false },
+  },
 });
 
 beforeEach(async () => {
@@ -260,7 +263,7 @@ it("stops asking a model that is down, and judges the items once it is back", as
   expect(asked.length).toBeLessThan(30);
   expect(events).toEqual([]);
   expect(logged("news.filter_failed")).toEqual([
-    expect.objectContaining({ level: "warn", error: expect.stringContaining("503") }),
+    expect.objectContaining({ level: "warn", down: true, error: expect.stringContaining("503") }),
   ]);
   expect(logged("news.filter")).toEqual([expect.objectContaining({ judged: 0, waiting: 30 })]);
 
@@ -277,13 +280,37 @@ it("does not let one item without an answer hold up the others", async () => {
   expect(titles(events[0])).toEqual(["Big one"]);
 });
 
+it("is not stopped by items that never get an answer, however many", async () => {
+  // The newest of their sources, so they are asked about first.
+  for (let i = 0; i < 12; i += 1) add(`Odd ${i}`, { source: `Source ${i}` });
+  for (let i = 0; i < 4; i += 1) add(`Big ${i}`, { source: "Other", seenAt: "2026-12-13T09:00:00.000Z" });
+  answer = (title) => (title.startsWith("Odd") ? { body: { answers: {} } } : noul(0.9));
+
+  for (let read = 0; read < 3; read += 1) await deliver();
+
+  const sent = events.flatMap((event) => titles(event) ?? []);
+  expect(sent.toSorted()).toEqual(["Big 0", "Big 1", "Big 2", "Big 3"]);
+});
+
+it("goes on when failures are scattered, and does not call the model down", async () => {
+  for (let i = 0; i < 60; i += 1) add(`${i % 6 === 0 ? "Odd" : "Small"} ${i}`, { source: `Source ${i}` });
+  let count = 0;
+  answer = () => (count++ % 6 === 0 ? { status: 429, body: {} } : noul(0.1));
+  await deliver();
+  expect(asked).toHaveLength(60);
+  expect(logged("news.filter_failed")).toEqual([expect.objectContaining({ failures: 10, down: false })]);
+});
+
 it("drops an item the model refuses to judge, instead of asking again", async () => {
   add("Refused");
-  answer = () => ({ body: { answers: { relevant: { type: "refusal" } } } });
+  answer = () => ({
+    body: { answers: { relevant: { type: "refusal" } }, usage: { input_tokens: 100, output_tokens: 0, cost: 0.5 } },
+  });
   await deliver();
   await deliver();
   expect(asked).toHaveLength(1);
   expect(events).toEqual([]);
+  expect(logged("news.judged")).toEqual([expect.objectContaining({ refused: true, passed: false })]);
 });
 
 it("leaves old items alone: a feed's archive, and what waited for more than a day", async () => {
@@ -314,6 +341,18 @@ it("sends a CVE again once it is exploited, however old it is", async () => {
   await deliver();
   expect(events).toHaveLength(2);
   expect(events[1]?.data).toMatchObject({ items: [{ title: "Big CVE", exploitedAt: now.toISOString() }] });
+});
+
+it("counts an event towards the hour also after its only item was judged again", async () => {
+  add("Big CVE");
+  await deliver();
+  const sent = () => store.sentSince(new Date(now.getTime() - 60 * 60_000));
+  expect(sent()).toBe(1);
+  store.insert(
+    { url: "https://example.org/Big-CVE", source: "KEV", title: "", summary: null, publishedAt: null, seenAt: "" },
+    { exploitedAt: now.toISOString() },
+  );
+  expect(sent()).toBe(1);
 });
 
 it("takes over a store from before items were judged", async () => {

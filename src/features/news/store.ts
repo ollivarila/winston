@@ -92,10 +92,12 @@ export type NewsStore = Disposable & {
   listRecent(since: Date): readonly NewsItem[];
   /**
    * What is still news at `at` and was not judged yet: the newest of each source, then the second newest of each, and so
-   * on, so a source that gives hundreds at once does not keep the others waiting.
+   * on, so a source that gives hundreds at once does not keep the others waiting. What failed before comes last.
    */
   unjudged(at: Date, limit: number): readonly NewsItem[];
   setRelevance(url: string, relevance: number): void;
+  /** Judging the item gave no answer. */
+  recordFailure(url: string): void;
   /**
    * The items to send next: the batch that did not arrive yet if there is one, otherwise a new one of the `limit` most
    * relevant items that are still news at `at`, reach `minRelevance` and were in no batch before, at most `perSource`
@@ -108,8 +110,8 @@ export type NewsStore = Disposable & {
   markSent(batchId: string, at: Date): void;
   /** How many batches were sent after `since`. */
   sentSince(since: Date): number;
-  /** Takes everything that could still be judged or sent at `at` out of the running, for good. Returns how much it was. */
-  skipUnsent(at: Date): number;
+  /** Gives up, for good, on everything that could still be judged or sent at `at`. Returns how much it was. */
+  skipUnsent(at: Date, minRelevance: number): number;
   /** When something from `source` was last stored, or undefined if never: when a source that lists everything it has was last read. */
   lastSeen(source: string): Date | undefined;
   /** The newest `published_at` stored from `source`, or undefined if none: how far a catalogue that lists everything was read. */
@@ -153,9 +155,12 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       seen_at TEXT NOT NULL,
       exploited_at TEXT,
       relevance REAL,
+      failures INTEGER NOT NULL DEFAULT 0,
       batch_id TEXT,
-      sent_at TEXT
+      skipped_at TEXT
     );
+    -- What goes to the agent as one event. Apart from its items, since judging one again takes it out of its batch.
+    CREATE TABLE IF NOT EXISTS batch (id TEXT PRIMARY KEY, sent_at TEXT);
     CREATE INDEX IF NOT EXISTS item_seen_at ON item (seen_at DESC);
     CREATE INDEX IF NOT EXISTS item_source_seen_at ON item (source, seen_at DESC);
     CREATE TABLE IF NOT EXISTS feed (
@@ -177,8 +182,9 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   for (const [name, type] of [
     ["exploited_at", "TEXT"],
     ["relevance", "REAL"],
+    ["failures", "INTEGER NOT NULL DEFAULT 0"],
     ["batch_id", "TEXT"],
-    ["sent_at", "TEXT"],
+    ["skipped_at", "TEXT"],
   ] as const) {
     if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE item ADD COLUMN ${name} ${type}`);
   }
@@ -186,13 +192,19 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   const feedColumns = db.prepare("PRAGMA table_info(feed)").all() as unknown as readonly { name: string }[];
   if (!feedColumns.some(({ name }) => name === "newest_at")) db.exec("ALTER TABLE feed ADD COLUMN newest_at TEXT");
 
+  // Nothing is ever deleted from the table, so what runs after every read must not have to scan it.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS item_exploited_at ON item (exploited_at) WHERE exploited_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS item_batch_id ON item (batch_id) WHERE batch_id IS NOT NULL;
+  `);
+
   const insert = db.prepare(
     `INSERT INTO item (url, source, title, summary, published_at, seen_at, exploited_at)
      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO NOTHING`,
   );
   // That it is exploited now is news of its own, so it is judged and sent again.
   const markExploited = db.prepare(
-    `UPDATE item SET exploited_at = ?, relevance = NULL, batch_id = NULL, sent_at = NULL
+    `UPDATE item SET exploited_at = ?, relevance = NULL, batch_id = NULL, skipped_at = NULL
      WHERE url = ? AND exploited_at IS NULL`,
   );
   const upsertFeed = db.prepare(
@@ -213,29 +225,33 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     WHERE name = ?
   `);
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
-  const unjudged = db.prepare(
-    `${ITEM} WHERE relevance IS NULL AND batch_id IS NULL AND ${STILL_NEWS}
-    ORDER BY ROW_NUMBER() OVER (PARTITION BY source ORDER BY seen_at DESC, url), seen_at DESC LIMIT :limit`,
-  );
+  const unjudged = db.prepare(`
+    ${ITEM} WHERE relevance IS NULL AND ${OPEN}
+    ORDER BY failures, ROW_NUMBER() OVER (PARTITION BY +source ORDER BY seen_at DESC, url), seen_at DESC LIMIT :limit
+  `);
   const setRelevance = db.prepare("UPDATE item SET relevance = ? WHERE url = ?");
-  const unsentBatch = db.prepare("SELECT MIN(batch_id) AS id FROM item WHERE batch_id IS NOT NULL AND sent_at IS NULL");
-  const createBatch = db.prepare(`
+  const recordFailure = db.prepare("UPDATE item SET failures = failures + 1 WHERE url = ?");
+  // One whose items were all taken out again has nothing to send.
+  const unsentBatch = db.prepare(`
+    SELECT id FROM batch WHERE sent_at IS NULL AND EXISTS (SELECT 1 FROM item WHERE batch_id = batch.id)
+  `);
+  const addBatch = db.prepare("INSERT INTO batch (id) VALUES (?)");
+  const fillBatch = db.prepare(`
     UPDATE item SET batch_id = :id WHERE url IN (
       SELECT url FROM (
         SELECT url, relevance, seen_at,
-               ROW_NUMBER() OVER (PARTITION BY source ORDER BY relevance DESC, seen_at DESC) AS place
-        FROM item WHERE batch_id IS NULL AND relevance >= :minRelevance AND ${STILL_NEWS}
+               ROW_NUMBER() OVER (PARTITION BY +source ORDER BY relevance DESC, seen_at DESC) AS place
+        FROM item WHERE relevance >= :minRelevance AND ${OPEN}
       ) WHERE place <= :perSource ORDER BY relevance DESC, seen_at DESC LIMIT :limit)
   `);
   const batchItems = db.prepare(`${ITEM} WHERE batch_id = ? ORDER BY relevance DESC, url`);
-  const markSent = db.prepare("UPDATE item SET sent_at = ? WHERE batch_id = ?");
-  // Put in a batch that counts as sent, so neither judging nor batching finds them again.
-  const skipUnsent = db.prepare(`
-    UPDATE item SET batch_id = 'skipped', sent_at = :at
-    WHERE sent_at IS NULL AND (batch_id IS NOT NULL OR ${STILL_NEWS})
+  const markSent = db.prepare("UPDATE batch SET sent_at = ? WHERE id = ?");
+  const sentSince = db.prepare("SELECT COUNT(*) AS sent FROM batch WHERE sent_at > ?");
+  const skipBatches = db.prepare(`
+    UPDATE item SET batch_id = NULL, skipped_at = :at WHERE batch_id IN (SELECT id FROM batch WHERE sent_at IS NULL)
   `);
-  const sentSince = db.prepare(
-    "SELECT COUNT(DISTINCT batch_id) AS sent FROM item WHERE sent_at > ? AND batch_id <> 'skipped'",
+  const skipOpen = db.prepare(
+    `UPDATE item SET skipped_at = :at WHERE (relevance IS NULL OR relevance >= :minRelevance) AND ${OPEN}`,
   );
   const lastSeen = db.prepare("SELECT MAX(seen_at) AS seen_at FROM item WHERE source = ?");
   const latestPublished = db.prepare("SELECT MAX(published_at) AS published_at FROM item WHERE source = ?");
@@ -264,17 +280,22 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     listRecent: (since) => items(listRecent.all(since.toISOString())),
     unjudged: (at, limit) => items(unjudged.all({ ...newsSince(at), limit })),
     setRelevance: (url, relevance) => void setRelevance.run(relevance, url),
+    recordFailure: (url) => void recordFailure.run(url),
     nextBatch: (at, options) => {
-      let { id } = unsentBatch.get() as { id: string | null };
-      if (id === null) {
+      let id = unsentBatch.get()?.id as string | undefined;
+      if (id === undefined) {
         id = randomUUID();
-        if (Number(createBatch.run({ ...newsSince(at), ...options, id }).changes) === 0) return undefined;
+        if (!createBatch(id, { ...newsSince(at), ...options })) return undefined;
       }
       return { id, items: items(batchItems.all(id)) };
     },
-    markSent: (id, sentAt) => void markSent.run(sentAt.toISOString(), id),
+    markSent: (id, at) => void markSent.run(at.toISOString(), id),
     sentSince: (since) => Number(sentSince.get(since.toISOString())?.sent),
-    skipUnsent: (at) => Number(skipUnsent.run({ ...newsSince(at), at: at.toISOString() }).changes),
+    skipUnsent: (at, minRelevance) => {
+      const skippedAt = at.toISOString();
+      const { changes } = skipBatches.run({ at: skippedAt });
+      return Number(changes) + Number(skipOpen.run({ ...newsSince(at), at: skippedAt, minRelevance }).changes);
+    },
     lastSeen: (source) => {
       const { seen_at: seenAt } = (lastSeen.get(source) ?? {}) as { seen_at?: string | null };
       return seenAt ? new Date(seenAt) : undefined;
@@ -287,6 +308,20 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     forgetGoneFeeds: (at) => void forgetFeeds.run(forgetCutoff(at)),
     close: () => db.close(),
     [Symbol.dispose]: () => db.close(),
+  };
+
+  /** Both or neither, so no item is ever in a batch that does not exist. False if there is nothing to put in it. */
+  const createBatch = (id: string, options: Record<string, string | number>): boolean => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const filled = Number(fillBatch.run({ ...options, id }).changes) > 0;
+      if (filled) addBatch.run(id);
+      db.exec("COMMIT");
+      return filled;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   };
 
   /** Sets the flag on a row that is there, and says whether that changed anything. */
@@ -365,6 +400,12 @@ const ITEM = "SELECT url, source, title, summary, published_at, seen_at, exploit
  */
 const STILL_NEWS =
   "((seen_at >= :seen AND (published_at IS NULL OR published_at >= :dated)) OR exploited_at >= :dated)";
+
+/**
+ * What can still be judged or sent. In a query that numbers the items per source, write `+source`: without the plus
+ * SQLite walks the whole index on it instead of looking up these few.
+ */
+const OPEN = `batch_id IS NULL AND skipped_at IS NULL AND ${STILL_NEWS}`;
 
 /** `STILL_NEWS`'s parameters. A date may be no more than the day, and CISA's come late, so dates get a day more. */
 const newsSince = (at: Date) => ({

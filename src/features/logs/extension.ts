@@ -31,7 +31,7 @@ export const createLogsExtension = ({ url }: LogsConfig): Extension =>
 Lines, newest first: $logs | json | level="error"
 Text search: $logs |= "timeout"
 Numbers, with the time in brackets instead of since: sum by (tool) (count_over_time($logs | json | event="tool.result" | ok="false" | __error__="" [24h]))
-Cost of a day: sum(sum_over_time($logs | json | event="model.response" | unwrap costUsd | __error__="" [24h]))`,
+Cost of a day, all models: sum(sum_over_time($logs | json | unwrap costUsd | __error__="" [24h]))`,
         parameters: obj({
           query: str({ minLength: 1, description: "LogQL with $logs as the selector" }),
           since: opt(str({ description: `For lines: how far back, e.g. 30m, 6h or 7d, default ${DEFAULT_SINCE}` })),

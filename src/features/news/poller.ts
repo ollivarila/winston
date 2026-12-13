@@ -209,8 +209,8 @@ export type NewsPollOptions = {
 };
 
 export type NewsPoller = AsyncDisposable & {
-  /** Reads every feed once and stores what is new; returns the new items. A feed that fails is logged and skipped. */
-  poll(): Promise<readonly NewsItem[]>;
+  /** Reads every feed once and stores what is new. A feed that fails is logged and skipped. */
+  poll(): Promise<void>;
 };
 
 /**
@@ -277,9 +277,6 @@ export type PollSummary = {
 /** How long a feed may go without an answer before it counts as stale. */
 const STALE_MS = 86_400_000;
 
-/** Returns the new items, newest first. */
-const bySeenAt = (a: NewsItem, b: NewsItem): number => b.seenAt.localeCompare(a.seenAt) || a.url.localeCompare(b.url);
-
 /**
  * Reads the feeds a few at a time, so one slow host does not hold up the cycle and all of them at once do not look
  * like an attack, and logs what the cycle did. A feed that fails is logged with its name and the rest go on.
@@ -290,11 +287,11 @@ const pollOnce = async (
   fetch: typeof globalThis.fetch,
   at: Date,
   concurrency: number,
-): Promise<readonly NewsItem[]> => {
+): Promise<void> => {
   const started = Date.now();
-  const stored: NewsItem[] = [];
   const failed: string[] = [];
   let fetched = 0;
+  let fresh = 0;
   await pool(feeds, concurrency, async (feed) => {
     let entries: readonly FeedEntry[] = [];
     try {
@@ -313,7 +310,7 @@ const pollOnce = async (
         // An address already stored is not new, but what came with it can be: a CVE NVD saw first is still one CISA
         // knows to be exploited, which is a fact worth keeping on the row that is already there.
         const { inserted, changed } = store.insert(item, { exploitedAt: entry.exploitedAt ?? null });
-        if (inserted || changed) stored.push(item);
+        if (inserted || changed) fresh += 1;
       }
       store.recordPoll(feed.name, { newestAt: newest(entries, at) }, at);
       // A feed that answers with nothing is broken quietly; it is worth saying so once.
@@ -337,13 +334,12 @@ const pollOnce = async (
     feeds: feeds.length,
     feedsFailed: failed.toSorted(),
     fetched,
-    fresh: stored.length,
-    skipped: fetched - stored.length,
+    fresh,
+    skipped: fetched - fresh,
     stale,
     durationMs: Date.now() - started,
   };
   log.info("news.poll", { ...summary });
-  return stored.toSorted(bySeenAt);
 };
 
 /**

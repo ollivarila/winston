@@ -86,7 +86,8 @@ type EventRouter = {
 
 const formatEvent = (event: WinstonEvent): string => {
   const header = `<event source="${event.source}" type="${event.type}" id="${event.id}" time="${event.time}">`;
-  const body = event.data === undefined ? "" : `\n${JSON.stringify(event.data, null, 2)}\n`;
+  // Without `<`, so text quoted from strangers cannot end the event or pass for another one.
+  const body = event.data === undefined ? "" : `\n${JSON.stringify(event.data, null, 2).replaceAll("<", "\\u003c")}\n`;
   return `${header}${body}</event>`;
 };
 
