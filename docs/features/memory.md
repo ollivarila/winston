@@ -1,6 +1,7 @@
 # Feature: Memory
 
 **PRD:** [PRD](../prd.md) · **Related:**
+[Transcript](transcript.md) ·
 [ADR 0005: Long-term memory](../adr/0005-memory.md)
 
 ## Overview
@@ -37,8 +38,8 @@ times.
 
 - Asked what he remembers, he can tell all of it.
 - A corrected fact replaces the old one.
-- A forgotten fact is gone from his memories. It may still be in the current
-  conversation until that is summarized.
+- A forgotten fact is gone from his memories. It stays in the
+  conversation, where he can still [look it up](transcript.md).
 
 ## Edge cases
 
@@ -50,5 +51,5 @@ times.
 
 ## Non-goals
 
-Searching old conversations, storing documents, and separate memories per person
-or project, RAG, semantic search, memory cleanup.
+Storing documents, separate memories per person or project, RAG, semantic
+search, memory cleanup.

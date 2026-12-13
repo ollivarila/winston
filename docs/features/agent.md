@@ -40,7 +40,7 @@ knows what happened before.
 ## Edge cases
 
 - **Lost detail** — a summary drops things. What has to last belongs in
-  [memory](memory.md).
+  [memory](memory.md); the rest he can [look up](transcript.md).
 - **Busy** — events that arrive while he works wait, or reach him at his next
   step.
 - **Model provider down** — the run fails and is logged. The user is not told.

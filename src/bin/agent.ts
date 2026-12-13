@@ -27,6 +27,7 @@ import { createObservabilityExtension, logReport } from "../features/observabili
 import { startMetricsServer } from "../features/observability/metrics.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
 import { SubagentExtension } from "../features/subagent/extension.ts";
+import { TranscriptExtension } from "../features/transcript/extension.ts";
 import { createExa } from "../features/web-search/exa.ts";
 import { createWebSearchExtension } from "../features/web-search/extension.ts";
 import { log } from "../shared/log.ts";
@@ -66,7 +67,7 @@ await using winston = await startWinston(
       createNewsExtension(news),
       ...(config.logs ? [createLogsExtension(config.logs)] : []),
     ],
-    // Only the root conversation talks to people, schedules work, starts subagents and has goals.
+    // Only the root conversation talks to people, schedules work, starts subagents, has goals and a past to search.
     rootExtensions: [
       createDiscordExtension(discord),
       ...(voiceRoom ? [createVoiceExtension(voiceRoom, speech)] : []),
@@ -75,6 +76,7 @@ await using winston = await startWinston(
       createNewsFilterExtension(openNewsFilter(newsFilterPath(config.dataDir)), news),
       SubagentExtension,
       GoalExtension,
+      TranscriptExtension,
     ],
     onReport: logReport,
   },
