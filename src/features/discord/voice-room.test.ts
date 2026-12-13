@@ -101,33 +101,58 @@ it("plays audio to the end, one at a time", async () => {
   const { room, move } = await connect();
   using _room = room;
   move("u", "c");
-  expect(await Promise.all([1, 2].map(() => room.play(Readable.from([silence(24_000, 200)]))))).toEqual([true, true]);
+  const playing = Promise.all([1, 2].map(() => room.play(Readable.from([silence(24_000, 200)]))));
+  // One after the other: about 20 packets each, none of them at once.
+  expect(await playing).toEqual([true, true]);
   expect(connections[0]?.played).toBeGreaterThanOrEqual(20);
 });
 
-it("stops when someone talks over it, and can talk again after", async () => {
+it("keeps talking when someone talks over it, and hears them meanwhile", async () => {
   const { room, move } = await connect();
   using _room = room;
-  const heard = vi.fn();
-  room.listen(heard);
+  const heard: Utterance[] = [];
+  room.listen((utterance) => void heard.push(utterance));
   move("u", "c");
   const [connection] = connections;
-  const playing = room.play(Readable.from([silence(24_000, 10_000)]));
-  await vi.waitFor(() => expect(connection!.played).toBeGreaterThan(3));
+  const playing = room.play(Readable.from([silence(24_000, 2000)]));
+  await new Promise((done) => setTimeout(done, 200));
   await talk(connection!, 500);
-  expect(await playing).toBe(false);
-  await vi.waitFor(() => expect(heard).toHaveBeenCalledOnce(), 2000);
-  expect(await room.play(Readable.from([silence(24_000, 100)]))).toBe(true);
+  // No cut: playback runs on to its end while what was said is recorded.
+  expect(await playing).toBe(true);
+  await vi.waitFor(() => expect(heard).toHaveLength(1), 2000);
+  expect(heard[0]?.author).toEqual({ id: "u", username: "someone" });
+});
+
+it("waits for them to finish before saying the next thing", async () => {
+  const { room, move } = await connect();
+  using _room = room;
+  move("u", "c");
+  // One packet, which is not speech, then enough of it, one by one: the stream stays open meanwhile.
+  const connection = connections[0]!;
+  await talk(connection, 20);
+  const stream = connection.receiver.subscriptions.get("u")!;
+  const encoder = new prism.opus.Encoder({ rate: 48_000, channels: 1, frameSize: 960 });
+  encoder.end(silence(48_000, 480));
+  for (const packet of await encoder.toArray()) stream.push(packet);
+  // Still talking, so nothing is played: the wait comes before any packet is prepared.
+  const playing = room.play(Readable.from([silence(24_000, 200)]));
+  await new Promise((done) => setTimeout(done, 300));
+  expect(connection.played).toBe(0);
+  await expect(playing).resolves.toBe(true);
+  expect(connection.played).toBeGreaterThanOrEqual(10);
 });
 
 it("fails to play when the audio breaks off or nobody is there", async () => {
   const { room, move } = await connect();
   using _room = room;
-  await expect(room.play(Readable.from([silence(24_000, 100)]))).rejects.toThrow("Not connected");
   move("u", "c");
   const broken = async function* () {
     yield silence(24_000, 100);
     throw new Error("synthesis failed");
   };
   await expect(room.play(Readable.from(broken()))).rejects.toThrow("synthesis failed");
+  move("u", null);
+  await expect(room.play(Readable.from([silence(24_000, 100)]))).rejects.toThrow("Not connected");
+  move("u", "c");
+  await expect(room.play(Readable.from([silence(24_000, 100)]))).resolves.toBe(true);
 });

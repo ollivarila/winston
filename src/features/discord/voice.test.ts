@@ -82,9 +82,9 @@ const voiceSay = async (room: Parameters<typeof createVoiceExtension>[0]): Promi
   return result;
 };
 
-it("tells the agent whether it was heard to the end", async () => {
+it("tells the agent whether it was said", async () => {
   expect(await voiceSay({ occupied: () => true, play: async () => true })).toContain("Said");
-  expect(await voiceSay({ occupied: () => true, play: async () => false })).toContain("Interrupted");
+  expect(await voiceSay({ occupied: () => true, play: async () => false })).toContain("Not said");
 });
 
 it("says nothing into an empty channel", async () => {

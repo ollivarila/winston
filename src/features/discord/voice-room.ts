@@ -43,8 +43,8 @@ export type VoiceRoom = {
   occupied(): boolean;
   listen(listener: (utterance: Utterance) => void): void;
   /**
-   * Plays 16-bit mono PCM at `SPOKEN_RATE`, after what is already playing. Resolves at the end, with false when someone
-   * talked over it, which stops it.
+   * Plays 16-bit mono PCM at `SPOKEN_RATE`, after what is already playing and, when someone is talking, after that.
+   * Resolves at the end, with false when it did not play: someone was talking, or it lost the channel.
    */
   play(audio: Readable): Promise<boolean>;
 };
@@ -69,7 +69,6 @@ export const connectVoiceRoom = async (
   });
   let connection: VoiceConnection | undefined;
   let rejoin: NodeJS.Timeout | undefined;
-  let interrupted = false;
   let lastPlayback: Promise<unknown> = Promise.resolve();
 
   const occupied = (): boolean =>
@@ -98,13 +97,8 @@ export const connectVoiceRoom = async (
         return;
       }
       const lengthMs = frames.length * PACKET_MS;
-      if (!state.speaking && lengthMs >= MIN_SPEECH_MS) {
-        state.speaking = true;
-        if (player.state.status !== AudioPlayerStatus.Idle) {
-          interrupted = true;
-          player.stop(true);
-        }
-      }
+      // He keeps talking: what is said goes to the next turn, after what is playing finishes.
+      if (!state.speaking && lengthMs >= MIN_SPEECH_MS) state.speaking = true;
       if (lengthMs >= MAX_SPEECH_MS) packets.destroy();
     });
     packets.on("error", (error) => log.warn("voice.receive_failed", { error }));
@@ -160,33 +154,33 @@ export const connectVoiceRoom = async (
     } else if (!connection) join();
   };
 
+  const speaking = (): boolean => [...recording.values()].some((state) => state.speaking);
+
   const playNow = async (audio: Readable): Promise<boolean> => {
-    // Do not start talking while they are.
-    if ([...recording.values()].some(({ speaking }) => speaking)) {
-      audio.destroy();
-      return false;
+    // Do not start talking while they are, and not over what is still playing: this waits for both.
+    while (speaking() || player.state.status !== AudioPlayerStatus.Idle) {
+      await new Promise((done) => setTimeout(done, PACKET_MS));
     }
     if (connection?.state.status !== VoiceConnectionStatus.Ready) {
       audio.destroy();
       throw new Error("Not connected to the voice channel");
     }
-    interrupted = false;
     // Discord takes Opus of any rate, so there is nothing to resample.
     const opus = new prism.opus.Encoder({
       rate: SPOKEN_RATE,
       channels: 1,
       frameSize: (SPOKEN_RATE * PACKET_MS) / 1000,
     });
-    let failure: unknown;
+    // A failure ends the playback at once, while the source has more to give; stopping it, as when leaving, does not
+    // end it faster.
+    let failed: unknown;
     pipeline(audio, opus, (error) => {
-      // Stopping the player cuts the stream short, which is not a failure.
-      if (error && !interrupted) failure = error;
+      if (error) failed = error;
     });
     const ended = new Promise<void>((resolve) => player.once(AudioPlayerStatus.Idle, () => resolve()));
     player.play(createAudioResource(opus, { inputType: StreamType.Opus }));
     await ended;
-    if (interrupted) return false;
-    if (failure) throw failure;
+    if (failed && audio.readableEnded === false) throw failed;
     if (connection?.state.status !== VoiceConnectionStatus.Ready) throw new Error("Lost the voice channel");
     return true;
   };
