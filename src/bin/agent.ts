@@ -18,6 +18,8 @@ import { GoalExtension } from "../features/goal/extension.ts";
 import { createGrafanaExtension } from "../features/grafana/extension.ts";
 import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
+import { createNewsExtension } from "../features/news/extension.ts";
+import { newsStorePath, openNewsReader } from "../features/news/store.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
@@ -42,6 +44,8 @@ const speech = createSpeech(config.openrouterApiKey);
 const github = new Github(config.github);
 const cronJobs = await openCronJobs(cronJobsPath(config.dataDir));
 const memories = await openMemories(memoriesPath(config.dataDir));
+// Read-only: the poller owns the file in its own process, and this only asks how it is doing.
+const news = () => openNewsReader(newsStorePath(config.dataDir));
 await using winston = await startWinston(
   {
     dataDir: config.dataDir,
@@ -55,6 +59,7 @@ await using winston = await startWinston(
       createGithubExtension(github.tokens, config.github.sourceRepo),
       createMemoryExtension(memories),
       createWebSearchExtension(createExa(config.exaApiKey)),
+      createNewsExtension(news),
     ],
     // Only the root conversation talks to people, schedules work, starts subagents and has goals.
     rootExtensions: [

@@ -66,7 +66,14 @@ records when it last answered.
 - A source that answers with nothing is logged too: a source that goes quiet is
   broken, not calm.
 - A source that has not answered for a day is listed as stale in the next cycle's
-  line, and `news_status` answers with every source's state when asked.
+  line.
+- `news_status`, asked in any conversation, answers with the totals and one line
+  per source: its state, when it last answered, when it was last read, its last
+  error and how much it has given. Before the reader has ever run it says so,
+  rather than failing.
+- The reader runs as its own service, `winston-publisher@news`. A release starts
+  it and checks it like the other services, and its lines are in the same log
+  stream as theirs.
 - The dashboard shows new items per cycle and failing sources, and alerts when
   no cycle has run for an hour or a source fails three cycles in a row.
 
@@ -94,6 +101,12 @@ records when it last answered.
   after 10 seconds, so one slow host cannot stall the cycle.
 - **Time** — everything is stored in UTC time; what a source says it was
   published is kept as it said it.
+- **Two processes, one file** — the reader writes the store in its own service
+  and the agent only ever reads it, opened read-only. Both are in WAL mode with a
+  busy timeout, so a read still answers while a cycle commits, and the agent
+  cannot hold a lock a cycle needs or write to a store it does not own.
+- **No store yet** — `news_status` says the reader has not started, and one that
+  cannot be read is reported as such, not as an error to the model.
 
 ## Non-goals
 

@@ -1,6 +1,6 @@
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { compile, obj } from "@earendil-works/pi-schema";
-import type { NewsStore } from "./store.ts";
+import type { NewsReader } from "./store.ts";
 
 /** How long a feed may go without an answer before it is reported as stale: a day, as in the poll summary. */
 const STALE_MS = 86_400_000;
@@ -9,8 +9,15 @@ const STALE_MS = 86_400_000;
  * `news_status`: whether ingestion is healthy, in the words the owner would use. A feature that stores and publishes
  * nothing is silent by nature, so it needs one place to ask: which feeds answered lately, which failed, and how much
  * is stored.
+ *
+ * The reader belongs to the poller in another process. It is undefined until that process has run once, and reading a
+ * store that is no longer there fails: both are answered as a state to report, never as an error, since the question
+ * is whether ingestion works and "never started" is an answer.
  */
-export const createNewsExtension = (store: NewsStore, now: () => Date = () => new Date()): Extension =>
+export const createNewsExtension = (
+  reader: () => NewsReader | undefined,
+  now: () => Date = () => new Date(),
+): Extension =>
   defineExtension({
     name: "news",
     tools: [
@@ -20,13 +27,23 @@ export const createNewsExtension = (store: NewsStore, now: () => Date = () => ne
           "Shows how the news feeds are doing: each feed, when it last answered, its last error and how many items it has given, plus the feeds that are stale or failing. Use it when asked whether news ingestion works.",
         parameters: compile(obj({})),
         replay: "safe",
-        execute: async () => ({ output: [{ type: "text" as const, text: newsReport(store, now()) }] }),
+        execute: async () => ({ output: [{ type: "text" as const, text: newsReport(reader(), now()) }] }),
       }),
     ],
   });
 
 /** What `news_status` answers: a line of totals, then one line per feed, since that is what the answer is read for. */
-export const newsReport = (store: NewsStore, at: Date): string => {
+export const newsReport = (reader: NewsReader | undefined, at: Date): string => {
+  if (!reader) return "News ingestion has not started: no news store yet. The poller writes it on its first run.";
+  try {
+    return report(reader, at);
+  } catch (error) {
+    // A store that cannot be read is a poller that is broken, which is what the question was about.
+    return `News ingestion cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+};
+
+const report = (store: NewsReader, at: Date): string => {
   const health = store.feedHealth();
   const problems = health.filter((feed) => feed.lastError !== null || stale(feed, at));
   const lines = health.map((feed) => {

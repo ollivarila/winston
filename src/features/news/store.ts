@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -43,6 +43,12 @@ export type NewsFeedHealth = {
   readonly itemsTotal: number;
 };
 
+/**
+ * What can be asked of the store. A reader may not open it: the poller owns the file, and the agent only asks how it
+ * is doing, so the reader is the same store minus what writes, enforced by the open being read-only as well.
+ */
+export type NewsReader = Disposable & Pick<NewsStore, "feeds" | "feedHealth" | "listRecent" | "unseenBy" | "close">;
+
 export type NewsStore = Disposable & {
   /** True if it was not stored before. */
   insert(item: NewsItem): boolean;
@@ -71,11 +77,18 @@ export const newsStorePath = (dataDir: string): string => join(dataDir, "news.sq
 /**
  * Opens the news store kept in the SQLite file at `path`, creating it if need be, and drops items past the retention
  * window. `:memory:` gives a store that is gone when it is disposed.
+ *
+ * Another process may have the file open at the same time: the poller writes it and the agent reads it. WAL lets a
+ * reader work on the last committed state while a writer commits, and the busy timeout makes a writer that finds the
+ * other one in the middle of a write wait a moment instead of failing. Both processes open the same way; a reader that
+ * must not write uses `openNewsReader`.
  */
 export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL");
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  db.exec("PRAGMA synchronous = NORMAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS item (
       url TEXT PRIMARY KEY,
@@ -129,16 +142,7 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     },
     upsertFeed: ({ url, name, kind, parser }) => void upsertFeed.run(url, name, kind, parser),
     feeds: () => feeds.all() as unknown as readonly NewsFeed[],
-    feedHealth: () =>
-      (feedHealth.all() as unknown as readonly Record<string, string | number | null>[]).map((row) => ({
-        url: String(row.url),
-        name: String(row.name),
-        kind: String(row.kind) as NewsKind,
-        lastPolledAt: (row.last_polled_at as string | null) ?? null,
-        lastOkAt: (row.last_ok_at as string | null) ?? null,
-        lastError: (row.last_error as string | null) ?? null,
-        itemsTotal: Number(row.items_total),
-      })),
+    feedHealth: () => health(feedHealth.all()),
     recordPoll: (name, { error }, at) => {
       const ok = error === undefined ? at.toISOString() : null;
       recordPoll.run(at.toISOString(), ok, ok, error === undefined ? null : message(error), name);
@@ -162,7 +166,52 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   return store;
 };
 
+/**
+ * Opens the news store for reading only, for a process that does not own it: the agent asks how the poller is doing
+ * without being able to change the file, so it cannot hold a write lock or write to a store it does not own. Missing
+ * the file is not an error, it is a poller that has not run yet: `undefined` says so, and the answer is an empty state.
+ */
+export const openNewsReader = (path: string): NewsReader | undefined => {
+  // Read-only opens refuse to create the file, which is how a poller that has not run yet shows up.
+  if (!existsSync(path)) return undefined;
+  const db = new DatabaseSync(path, { readOnly: true });
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  // Read-only connections cannot create the schema, so a file without one reads as nothing stored.
+  const feedHealth = db.prepare(`
+    SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error,
+           (SELECT COUNT(*) FROM item WHERE item.source = feed.name) AS items_total
+    FROM feed ORDER BY feed.kind, feed.name
+  `);
+  const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
+  const unseenBy = db.prepare(`${ITEM} WHERE source = ? AND seen_at >= ? ORDER BY seen_at DESC`);
+  const feeds = db.prepare("SELECT url, name, kind, parser FROM feed ORDER BY kind, name");
+
+  return {
+    feeds: () => feeds.all() as unknown as readonly NewsFeed[],
+    feedHealth: () => health(feedHealth.all()),
+    listRecent: (since) => items(listRecent.all(since.toISOString())),
+    unseenBy: (source, since) => items(unseenBy.all(source, since.toISOString())),
+    close: () => db.close(),
+    [Symbol.dispose]: () => db.close(),
+  };
+};
+
+/** How long a statement waits for the other process to finish writing before it gives up: both writes are short. */
+const BUSY_TIMEOUT_MS = 5_000;
+
 const ITEM = "SELECT url, source, title, summary, published_at, seen_at FROM item";
+
+/** Rows of the feed-health query, which two opens share. */
+const health = (rows: readonly Record<string, unknown>[]): readonly NewsFeedHealth[] =>
+  rows.map((row) => ({
+    url: String(row.url),
+    name: String(row.name),
+    kind: String(row.kind) as NewsKind,
+    lastPolledAt: (row.last_polled_at as string | null) ?? null,
+    lastOkAt: (row.last_ok_at as string | null) ?? null,
+    lastError: (row.last_error as string | null) ?? null,
+    itemsTotal: Number(row.items_total),
+  }));
 
 /** Rows as items: SQLite writes the names in snake case, and gives nulls for what a feed did not have. */
 const items = (rows: readonly Record<string, unknown>[]): readonly NewsItem[] =>
