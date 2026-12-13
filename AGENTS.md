@@ -26,6 +26,16 @@ Durable personal agent running on zeus. Skunkworks prototype: favor speed, but t
 
 - Feature-based vertical slices: each feature in `src/features/<name>/` owns its config, code and tests. Features never import each other: duplicating code is fine, and a feature that needs another one means they belong together, so merge them. `src/shared/` holds only small cross-cutting utilities and contracts and never imports features. `src/bin/` holds the entrypoints, one file per process or script (`agent.ts`, `<source>-publisher.ts`, `sandbox-trust.ts`): they wire features together, hold no logic of their own, and nothing imports them. `src/config.ts` composes the agent's config.
 
+## Data storage
+
+Take extreme care with anything that touches stored data (SQLite schemas, migrations, files in `$WINSTON_DATA_DIR`): it is live, and a push to main deploys to it. Losing data is worse than any bug.
+
+- Only add: new tables, columns and indexes. Never drop, rename, rewrite or delete stored data unless the owner explicitly agreed to that exact change.
+- A migration runs on a store with real data, can be run again, and is safe if it stops halfway: use a transaction for what belongs together.
+- Test every schema change against a store in the old format, with rows in it: all of them must still be there and readable.
+- The previous release must still be able to open the store, so a rollback works.
+- If a change could lose data, stop and ask first, and agree on a backup before it ships.
+
 ## Code style
 
 - Deep modules: a tiny API that hides a lot. Export only what another module uses, or a test that would be awkward without it. Do not split a module if the parts only make sense together.
