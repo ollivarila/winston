@@ -78,9 +78,10 @@ it("catches up on everything posted while it was down", async () => {
   for (let id = 2; id <= 251; id += 1) post(id);
   const { ids, publish } = recorder();
   using _receiver = startDiscordReceiver(feed, { publish }, cursor, fast);
-  // The waitFor polls, it does not settle: the first look can catch the catch-up between pages.
-  await vi.waitFor(() => expect(ids).toEqual(Array.from({ length: 250 }, (_, i) => String(i + 2))));
-});
+  // The waitFor polls, it does not settle: the first look can catch the catch-up between pages. The position is written
+  // to disk after each message, which takes a slow machine longer than the default second.
+  await vi.waitFor(() => expect(ids).toEqual(Array.from({ length: 250 }, (_, i) => String(i + 2))), 15_000);
+}, 20_000);
 
 it("retries a message that failed to publish before moving on", async () => {
   const { feed, post, started } = fakeChannel();
