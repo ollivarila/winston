@@ -14,6 +14,7 @@ import { createEventPublisher } from "../features/events/publisher.ts";
 import { startEventRouter } from "../features/events/router.ts";
 import { Github } from "../features/github/client.ts";
 import { createGithubExtension } from "../features/github/extension.ts";
+import { GoalExtension } from "../features/goal/extension.ts";
 import { createGrafanaExtension } from "../features/grafana/extension.ts";
 import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
@@ -55,13 +56,14 @@ await using winston = await startWinston(
       createMemoryExtension(memories),
       createWebSearchExtension(createExa(config.exaApiKey)),
     ],
-    // Only the root conversation talks to people, schedules work and starts subagents.
+    // Only the root conversation talks to people, schedules work, starts subagents and has goals.
     rootExtensions: [
       createDiscordExtension(discord),
       ...(voiceRoom ? [createVoiceExtension(voiceRoom, speech)] : []),
       createCronExtension(cronJobs),
       createGrafanaExtension(),
       SubagentExtension,
+      GoalExtension,
     ],
     onReport: logReport,
   },
