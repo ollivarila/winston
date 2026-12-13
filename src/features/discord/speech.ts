@@ -1,9 +1,19 @@
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 
+const TtsModel = {
+  ElevenLabs: "elevenlabs/eleven-v4-turbo",
+  Gemini: "google/gemini-3.8-flash-lite-tts",
+};
+
+const TtsVoice = {
+  Gemini: "Charon",
+  ElevenLabs: "liam",
+};
+
 const STT_MODEL = "openai/whisper-large-v3-turbo";
-const TTS_MODEL = "google/gemini-3.8-flash-lite-tts";
-const TTS_VOICE = "Charon";
+const TTS_MODEL = TtsModel.ElevenLabs;
+const TTS_VOICE = TtsVoice.ElevenLabs;
 const TTS_INSTRUCTIONS = "Speak like a calm, friendly colleague on a call, at a brisk pace.";
 const TIMEOUT_MS = 20_000;
 
