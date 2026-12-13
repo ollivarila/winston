@@ -51,6 +51,7 @@ No plans to package as a product yet.
 - **Chat** — Receive and send messages via a chat platform like Discord, or talk
   to him there.
 - **Background work** — long tasks go to subagents, so he stays free to answer.
+- **Goals** — told what must be true in the end, he goes on until it is.
 - **Scheduled jobs** — reminders and repeating work, asked for in plain words.
 - **Memory** — he learns and remembers things.
 - **Web** — ability to use the web for research.
