@@ -1,6 +1,6 @@
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { compile, obj } from "@earendil-works/pi-schema";
-import type { NewsReader } from "./store.ts";
+import { isQuiet, type NewsReader } from "./store.ts";
 
 /** How long a feed may go without an answer before it is reported as stale: a day, as in the poll summary. */
 const STALE_MS = 86_400_000;
@@ -25,7 +25,7 @@ export const createNewsExtension = (
       defineTool({
         name: "news_status",
         description:
-          "Shows how the news feeds are doing: each feed, when it last answered, its last error and how many items it has given, plus the feeds that are stale or failing. Use it when asked whether news ingestion works.",
+          "Shows how the news feeds are doing: each feed, when it last answered, its last error and how many items it has given, plus the feeds that are failing, stale (no answer for a day) or quiet (they answer, but list nothing from the last 30 days: they may have moved). Use it when asked whether news ingestion works.",
         parameters: compile(obj({})),
         replay: "safe",
         execute: async () => ({ output: [{ type: "text" as const, text: newsReport(read, now()) }] }),
@@ -51,17 +51,26 @@ export const newsReport = (open: () => NewsReader | undefined, at: Date): string
 
 const report = (store: NewsReader, at: Date): string => {
   const health = store.feedHealth();
-  const problems = health.filter((feed) => feed.lastError !== null || stale(feed, at));
+  const problems = health.filter((feed) => feed.lastError !== null || stale(feed, at) || isQuiet(feed, at));
   const lines = health.map((feed) => {
-    const state = feed.lastError !== null ? `FAILED ${feed.lastError}` : stale(feed, at) ? "STALE" : "ok";
-    return `${feed.name} [${feed.kind}] ${state}: last ok ${feed.lastOkAt ?? "never"}, polled ${feed.lastPolledAt ?? "never"}, ${feed.itemsTotal} items`;
+    const state =
+      feed.lastError !== null
+        ? `FAILED ${feed.lastError}`
+        : stale(feed, at)
+          ? "STALE"
+          : isQuiet(feed, at)
+            ? "QUIET"
+            : "ok";
+    return `${feed.name} [${feed.kind}] ${state}: last ok ${feed.lastOkAt ?? "never"}, polled ${feed.lastPolledAt ?? "never"}, newest item ${feed.newestAt ?? "unknown"}, ${feed.itemsTotal} items`;
   });
   const total = health.reduce((sum, feed) => sum + feed.itemsTotal, 0);
   const recent = store.listRecent(new Date(at.getTime() - STALE_MS)).length;
   return [
-    `feeds: ${health.length}, failing: ${health.filter((feed) => feed.lastError !== null).length}, stale: ${health.filter((feed) => stale(feed, at)).length}`,
+    `feeds: ${health.length}, failing: ${health.filter((feed) => feed.lastError !== null).length}, stale: ${health.filter((feed) => stale(feed, at)).length}, quiet: ${health.filter((feed) => isQuiet(feed, at)).length}`,
     `items stored: ${total}, seen in the last day: ${recent}`,
-    problems.length === 0 ? "all feeds answered in the last day" : `${problems.length} need a look`,
+    problems.length === 0
+      ? "all feeds answered in the last day and list recent items"
+      : `${problems.length} need a look`,
     ...lines,
   ].join("\n");
 };

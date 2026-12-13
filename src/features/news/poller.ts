@@ -1,7 +1,7 @@
 import { log } from "../../shared/log.ts";
 import { toEvents } from "./delivery.ts";
 import { type FeedEntry, normalizeUrl, parseFeed } from "./feed.ts";
-import type { NewsFeed, NewsItem, NewsStore } from "./store.ts";
+import { isQuiet, type NewsFeed, type NewsItem, type NewsStore } from "./store.ts";
 
 /** The stories read per poll; the front page holds more, the rest is picked up later if still there. */
 const HN_STORIES = 30;
@@ -61,10 +61,10 @@ const NASDAQ_HELSINKI = `https://api.news.eu.nasdaq.com/news/query.action?${new 
 
 /**
  * The sources polled, grouped by kind. Every one answered while this was built. Left out: Reuters and AP, which answer
- * 401 or 403 without a subscription; the Wall Street Journal, whose feed stopped in January 2025; GitHub trending,
- * which has no feed and would have to be scraped; Statistics Finland, whose site no longer links a feed at all; and the
- * Parliament, which stopped publishing feeds in 2026. The Hacker News front page comes from its API; Anthropic
- * publishes no feed of its own, so a community mirror of its newsroom stands in, and its items link to anthropic.com.
+ * 401 or 403 without a subscription; GitHub trending, which has no feed and would have to be scraped; Statistics
+ * Finland, whose site no longer links a feed at all; and the Parliament, which stopped publishing feeds in 2026. The
+ * Hacker News front page comes from its API; Anthropic publishes no feed of its own, so a community mirror of its
+ * newsroom stands in, and its items link to anthropic.com.
  */
 export const FEEDS = [
   // What happened, in the world and at home.
@@ -85,6 +85,7 @@ export const FEEDS = [
   { url: "https://www.politico.eu/feed/", name: "Politico Europe", parser: "rss", kind: "news" },
   { url: "https://feeds.bloomberg.com/politics/news.rss", name: "Bloomberg Politics", parser: "rss", kind: "news" },
   { url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", name: "NYT World", parser: "rss", kind: "news" },
+  { url: "https://feeds.content.dowjones.io/public/rss/RSSWorldNews", name: "WSJ World", parser: "rss", kind: "news" },
   { url: "https://www.scmp.com/rss/91/feed", name: "SCMP", parser: "rss", kind: "news" },
   { url: "https://www.japantimes.co.jp/feed/", name: "Japan Times", parser: "rss", kind: "news" },
   {
@@ -166,8 +167,8 @@ export const FEEDS = [
     kind: "market",
   },
   {
-    url: "https://feeds.content.dowjones.io/public/rss/mw_topstories",
-    name: "MarketWatch",
+    url: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+    name: "WSJ Markets",
     parser: "rss",
     kind: "market",
   },
@@ -311,7 +312,7 @@ const pollOnce = async (
         const { inserted, changed } = store.insert(item, { exploitedAt: entry.exploitedAt ?? null });
         if (inserted || changed) stored.push(item);
       }
-      store.recordPoll(feed.name, {}, at);
+      store.recordPoll(feed.name, { newestAt: newest(entries, at) }, at);
       // A feed that answers with nothing is broken quietly; it is worth saying so once.
       if (entries.length === 0) log.info("news.feed_empty", { feed: feed.name, url: feed.url });
     } catch (error) {
@@ -323,6 +324,12 @@ const pollOnce = async (
     fetched += entries.length;
   });
   const stale = staleFeeds(store, at);
+  const names = new Set(feeds.map(({ name }) => name));
+  for (const feed of store.feedHealth()) {
+    if (names.has(feed.name) && isQuiet(feed, at)) {
+      log.warn("news.feed_quiet", { feed: feed.name, url: feed.url, newestAt: feed.newestAt });
+    }
+  }
   const summary: PollSummary = {
     feeds: feeds.length,
     feedsFailed: failed.toSorted(),
@@ -355,6 +362,13 @@ const staleFeeds = (store: NewsStore, at: Date): readonly string[] =>
     .filter(({ lastOkAt }) => at.getTime() - (Date.parse(lastOkAt ?? "") || 0) > STALE_MS)
     .map(({ name }) => name)
     .toSorted();
+
+/** The newest date among the entries. One in the future says nothing about whether the feed is alive. */
+const newest = (entries: readonly FeedEntry[], at: Date): string | undefined =>
+  entries
+    .flatMap(({ publishedAt }) => (publishedAt !== null && publishedAt <= at.toISOString() ? [publishedAt] : []))
+    .toSorted()
+    .at(-1);
 
 /** The feed's entries, as the feed orders them. */
 const read = async (

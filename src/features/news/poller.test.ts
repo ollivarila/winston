@@ -59,6 +59,9 @@ const catalogue = (...added: string[]) =>
 
 const item = (id: number) => `<item><title>Story ${id}</title><link>https://example.org/${id}</link></item>`;
 
+const dated = (id: number, date: string) =>
+  `<item><title>Story ${id}</title><link>https://example.org/${id}</link><pubDate>${date}</pubDate></item>`;
+
 /** The CVE API's address for a page, built as the code builds it, so a fixture matches it exactly. */
 const nvdPage = (startIndex: number, start = "2026-12-13T09:00:00.000Z", end = "2026-12-13T10:00:00.000Z") =>
   `${FEEDS.find(({ parser }) => parser === "nvd")?.url}?${new URLSearchParams({
@@ -475,5 +478,44 @@ it("counts Nasdaq as failed when it answers with something else than notices", a
   store.close();
 
   expect(failures().map(({ feed }) => feed)).toEqual(["Nasdaq Helsinki"]);
+  vi.restoreAllMocks();
+});
+
+it("names a feed that answers but lists nothing from the last month, as one that moved does", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const poller = startNewsPoller(store, {
+    fetch: serve({
+      // Its only recent date lies in the future, which is no sign of life.
+      [yle]: () => rss(dated(1, "2026-11-01T00:00:00Z"), dated(2, "2027-06-01T00:00:00Z")),
+      [bbc]: () => rss(dated(3, "2026-11-20T00:00:00Z"), dated(4, "2020-01-01T00:00:00Z")),
+    }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    pollOnStart: false,
+  });
+  await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  const named = lines().filter(({ event }) => event === "news.feed_quiet");
+  expect(named).toMatchObject([{ level: "warn", feed: "Yle News", newestAt: "2026-11-01T00:00:00.000Z" }]);
+  vi.restoreAllMocks();
+});
+
+it("does not call a feed quiet because another one gave its items first", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const story = `<item><title>Shared</title><link>https://example.org/1</link><pubDate>2026-12-12T00:00:00Z</pubDate></item>`;
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [yle]: () => rss(story), [bbc]: () => rss(story) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    pollOnStart: false,
+  });
+  await poller.poll();
+  const health = store.feedHealth().filter(({ url }) => url === yle || url === bbc);
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(health.map(({ newestAt }) => newestAt)).toEqual(["2026-12-12T00:00:00.000Z", "2026-12-12T00:00:00.000Z"]);
   vi.restoreAllMocks();
 });

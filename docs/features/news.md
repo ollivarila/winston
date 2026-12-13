@@ -35,15 +35,15 @@ records when it last answered.
 - The sources read are these, all of them news unless said otherwise:
   Hacker News front page; Yle News and Yle Uutiset; BBC World; Guardian World;
   NPR World; DW World; France 24; Al Jazeera; Euronews; Politico Europe;
-  Bloomberg Politics; NYT World; South China Morning Post; Japan Times; The
-  Hindu; ABC Australia; allAfrica; NYT US; Washington Post; NBC News; PBS
-  NewsHour; Politico; Axios; Helsingin Sanomat; Iltalehti; Ilta-Sanomat; MTV
+  Bloomberg Politics; NYT World; WSJ World; South China Morning Post; Japan
+  Times; The Hindu; ABC Australia; allAfrica; NYT US; Washington Post; NBC News;
+  PBS NewsHour; Politico; Axios; Helsingin Sanomat; Iltalehti; Ilta-Sanomat; MTV
   Uutiset; Kauppalehti; Tivi; the Finnish Government's press releases; Simon
   Willison; Lobsters; LWN; Ars Technica; the Cloudflare and GitHub blogs; arXiv
   cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities and the NVD's
   changed CVEs, BleepingComputer, The Record, Krebs on Security and oss-security
   (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); CNBC
-  Finance and Economy, MarketWatch, FT Markets, Bloomberg Markets, the
+  Finance and Economy, WSJ Markets, FT Markets, Bloomberg Markets, the
   Economist's finance section, what companies listed on Nasdaq Helsinki
   disclose, and the press releases of the Bank of Finland, its Bulletin, the
   Federal Reserve and the ECB (markets).
@@ -52,9 +52,8 @@ records when it last answered.
   service is still starting.
 - An item is stored once, however many times it is listed again. It is the same
   item if the address is the same bar what only says where a click came from.
-- Reuters, AP, the Wall Street Journal and GitHub trending are not read: the
-  first two answer 401 or 403 without a subscription, the third's feed has not
-  been updated since January 2025, and the last has no feed and would have to be
+- Reuters, AP and GitHub trending are not read: the first two answer 401 or 403
+  without a subscription, and the third has no feed and would have to be
   scraped.
 
 **US-2**
@@ -79,15 +78,18 @@ records when it last answered.
   broken, not calm.
 - A source that has not answered for a day is listed as stale in the next cycle's
   line.
+- A source that answers, but lists nothing from the last 30 days, is logged by name
+  as quiet every cycle. It has probably moved and left the old address behind.
 - `news_status`, asked in any conversation, answers with the totals and one line
   per source: its state, when it last answered, when it was last read, its last
-  error and how much it has given. Before the reader has ever run it says so,
+  error, its newest item and how much it has given. Before the reader has ever run it says so,
   rather than failing.
 - The reader runs as its own service, `winston-publisher@news`. A release starts
   it and checks it like the other services, and its lines are in the same log
   stream as theirs.
 - The dashboard shows new items per cycle and failing sources, and alerts when
-  no cycle has run for an hour or a source fails three cycles in a row.
+  no cycle has run for an hour, a source fails three cycles in a row, or a source
+  is quiet.
 
 **US-4**
 
@@ -107,6 +109,8 @@ records when it last answered.
   looked, so a quiet day cannot hide the next addition.
 - **The same story from two sources** — kept twice, once per source: the store
   deduplicates the address, not the event.
+- **A source that never gave anything** — it is not called quiet, since there is no
+  date to go by. `news_status` shows it with no items.
 - **A restart** — the first cycle runs a few seconds after start, and items
   already stored are duplicates rather than news.
 - **Slow source** — four sources are read at a time, and each read gives up

@@ -147,6 +147,25 @@ it("forgets a feed that stopped being read, which is how a removed or renamed on
   store.close();
 });
 
+it("remembers the newest date a feed listed, also in a store from before it did", () => {
+  const db = new DatabaseSync(path);
+  db.exec(`CREATE TABLE feed (url TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, parser TEXT NOT NULL,
+    last_polled_at TEXT, last_ok_at TEXT, last_error TEXT);
+    INSERT INTO feed VALUES ('https://example.org/rss', 'Example', 'news', 'rss', NULL, NULL, NULL)`);
+  db.close();
+  const store = openNewsStore(path, at);
+  const newest = () => store.feedHealth()[0]?.newestAt;
+
+  expect(newest()).toBeNull();
+  store.recordPoll("Example", { newestAt: "2026-12-12T00:00:00.000Z" }, at);
+  // Neither an empty answer, a failure nor an older date takes it back.
+  store.recordPoll("Example", {}, at);
+  store.recordPoll("Example", { error: new Error("503") }, at);
+  store.recordPoll("Example", { newestAt: "2026-12-01T00:00:00.000Z" }, at);
+  expect(newest()).toBe("2026-12-12T00:00:00.000Z");
+  store.close();
+});
+
 it("starts empty from a file that does not exist yet", () => {
   const store = openNewsStore(join(dir, "missing", "news.sqlite"), at);
   expect(store.listRecent(new Date(0))).toEqual([]);

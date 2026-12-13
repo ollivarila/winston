@@ -50,6 +50,8 @@ export type NewsFeedHealth = {
   /** The last failure, kept until the next answer: a feed can fail once and be fine after. */
   readonly lastError: string | null;
   readonly itemsTotal: number;
+  /** ISO 8601, the newest date on anything it has listed, or null if it never listed anything with a date. */
+  readonly newestAt: string | null;
 };
 
 /**
@@ -71,8 +73,15 @@ export type NewsStore = Disposable & {
   feeds(): readonly NewsFeed[];
   /** What each feed's last read did, for `news_status`. */
   feedHealth(): readonly NewsFeedHealth[];
-  /** Records how a read ended: it answered, or what failed. An answer with no entries still counts as health. */
-  recordPoll(feed: string, result: { readonly error?: unknown }, at: Date): void;
+  /**
+   * Records how a read ended: it answered, or what failed. An answer with no entries still counts as health. `newestAt`
+   * is the newest date it listed, stored or not: an item another feed gave first is stored under that one's name.
+   */
+  recordPoll(
+    feed: string,
+    result: { readonly error?: unknown; readonly newestAt?: string | undefined },
+    at: Date,
+  ): void;
   /** Everything published or seen since `since`, newest first. */
   listRecent(since: Date): readonly NewsItem[];
   /** Stored at or after `since` from `source`; newest first. For delivery, so only what arrived after the last poll. */
@@ -85,6 +94,13 @@ export type NewsStore = Disposable & {
   forgetGoneFeeds(now: Date): void;
   close(): void;
 };
+
+/** How old the newest thing a feed lists may be. Long enough for the slowest, such as a central bank's bulletin. */
+const QUIET_MS = 30 * 86_400_000;
+
+/** Whether a feed answers but lists nothing new any more, which is how one that moved elsewhere looks. */
+export const isQuiet = ({ newestAt }: NewsFeedHealth, at: Date): boolean =>
+  newestAt !== null && at.getTime() - Date.parse(newestAt) > QUIET_MS;
 
 export const newsStorePath = (dataDir: string): string => join(dataDir, "news.sqlite");
 
@@ -122,7 +138,8 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       parser TEXT NOT NULL,
       last_polled_at TEXT,
       last_ok_at TEXT,
-      last_error TEXT
+      last_error TEXT,
+      newest_at TEXT
     );
     CREATE INDEX IF NOT EXISTS feed_name ON feed (name);
     -- From when items were dropped after 30 days: the addresses that could not come back. Now they may.
@@ -131,6 +148,9 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   // A store from before this column: adding it is enough, the old rows simply are not exploited.
   const columns = db.prepare("PRAGMA table_info(item)").all() as unknown as readonly { name: string }[];
   if (!columns.some(({ name }) => name === "exploited_at")) db.exec("ALTER TABLE item ADD COLUMN exploited_at TEXT");
+  // Likewise; the next read of each feed fills it in.
+  const feedColumns = db.prepare("PRAGMA table_info(feed)").all() as unknown as readonly { name: string }[];
+  if (!feedColumns.some(({ name }) => name === "newest_at")) db.exec("ALTER TABLE feed ADD COLUMN newest_at TEXT");
 
   const insert = db.prepare(
     `INSERT INTO item (url, source, title, summary, published_at, seen_at, exploited_at)
@@ -144,14 +164,14 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   const feeds = db.prepare("SELECT url, name, kind, parser FROM feed ORDER BY kind, name");
   // Whatever is in the table is read; a feed leaves it when `forgetGoneFeeds` does that, not when this is asked.
   const feedHealth = db.prepare(`
-    SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error,
+    SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error, feed.newest_at,
            (SELECT COUNT(*) FROM item WHERE item.source = feed.name) AS items_total
     FROM feed ORDER BY feed.kind, feed.name
   `);
   const forgetFeeds = db.prepare("DELETE FROM feed WHERE last_polled_at < ?");
   const recordPoll = db.prepare(`
     UPDATE feed SET last_polled_at = ?, last_ok_at = CASE WHEN ? IS NULL THEN last_ok_at ELSE ? END,
-                    last_error = ?
+                    last_error = ?, newest_at = NULLIF(MAX(COALESCE(newest_at, ''), COALESCE(?, '')), '')
     WHERE name = ?
   `);
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
@@ -176,9 +196,9 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     upsertFeed: ({ url, name, kind, parser }) => void upsertFeed.run(url, name, kind, parser),
     feeds: () => feeds.all() as unknown as readonly NewsFeed[],
     feedHealth: () => health(feedHealth.all()),
-    recordPoll: (name, { error }, at) => {
+    recordPoll: (name, { error, newestAt }, at) => {
       const ok = error === undefined ? at.toISOString() : null;
-      recordPoll.run(at.toISOString(), ok, ok, error === undefined ? null : message(error), name);
+      recordPoll.run(at.toISOString(), ok, ok, error === undefined ? null : message(error), newestAt ?? null, name);
     },
     listRecent: (since) => items(listRecent.all(since.toISOString())),
     unseenBy: (source, since) => items(unseenBy.all(source, since.toISOString())),
@@ -245,7 +265,7 @@ export const openNewsReader = (path: string): NewsReader | undefined => {
   db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
   // Read-only connections cannot create the schema, so a file without one reads as nothing stored.
   const feedHealth = db.prepare(`
-    SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error,
+    SELECT feed.url, feed.name, feed.kind, feed.last_polled_at, feed.last_ok_at, feed.last_error, feed.newest_at,
            (SELECT COUNT(*) FROM item WHERE item.source = feed.name) AS items_total
     FROM feed ORDER BY feed.kind, feed.name
   `);
@@ -278,6 +298,7 @@ const health = (rows: readonly Record<string, unknown>[]): readonly NewsFeedHeal
     lastOkAt: (row.last_ok_at as string | null) ?? null,
     lastError: (row.last_error as string | null) ?? null,
     itemsTotal: Number(row.items_total),
+    newestAt: (row.newest_at as string | null) ?? null,
   }));
 
 /** Rows as items: SQLite writes the names in snake case, and gives nulls for what a feed did not have. */

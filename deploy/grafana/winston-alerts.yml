@@ -60,6 +60,15 @@ groups:
         annotations:
           summary: "News ingestion is not working: {{ if $labels.feed }}the feed {{ $labels.feed }} keeps failing{{ else }}no poll in the last hour{{ end }}"
 
+      # A feed that moved often keeps answering at its old address with what it had then, so it never fails.
+      - alert: News feed quiet
+        expr: |
+          sum by (feed) (count_over_time({syslog_identifier="winston"} |= `"event":"news.feed_quiet"` | json feed [30m])) > 0
+        labels:
+          notify: winston
+        annotations:
+          summary: "The news feed {{ $labels.feed }} answers, but lists nothing from the last 30 days: it may have moved to another address"
+
   - name: winston-cost
     interval: 30m
     rules:

@@ -50,6 +50,8 @@ it("names what failed and what has gone quiet", async () => {
   poller.recordPoll("Broken", { error: new Error("503 from https://example.org/broken") }, at);
   poller.upsertFeed({ url: "https://example.org/quiet", name: "Quiet", parser: "rss", kind: "paper" });
   poller.recordPoll("Quiet", {}, new Date(at.getTime() - 2 * 86_400_000));
+  poller.upsertFeed({ url: "https://example.org/moved", name: "Moved", parser: "rss", kind: "news" });
+  poller.recordPoll("Moved", { newestAt: "2025-01-27T00:00:00.000Z" }, at);
   poller.close();
 
   const answer = await ask(() => openNewsReader(path));
@@ -57,6 +59,7 @@ it("names what failed and what has gone quiet", async () => {
   expect(answer).toContain("failing: 1, stale: 1");
   expect(answer).toContain("Broken [news] FAILED 503");
   expect(answer).toContain("Quiet [paper] STALE");
+  expect(answer).toContain("Moved [news] QUIET");
 });
 
 it("says ingestion has not started while the poller has not written its store", async () => {
