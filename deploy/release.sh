@@ -4,7 +4,7 @@
 # The output ends up in public CI logs, so it never includes the services' own logs.
 set -euo pipefail
 
-units=(winston winston-publisher@discord winston-publisher@webhook)
+units=(winston winston-publisher@discord winston-publisher@webhook winston-publisher@news)
 unit_files=(winston.service winston-publisher@.service)
 up_timeout=${UP_TIMEOUT:-90} # seconds; leaves room for a failed start or two, retried by systemd
 settle=${SETTLE:-15}         # seconds; longer than RestartSec, so a crash right after startup shows

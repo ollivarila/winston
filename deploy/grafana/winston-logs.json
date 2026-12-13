@@ -1649,6 +1649,191 @@
           }
         }
       }
+    },
+    "panel-26": {
+      "kind": "Panel",
+      "spec": {
+        "id": 26,
+        "title": "News items new per poll",
+        "description": "What each news poll stored that it did not have, from its summary line. A flat line means ingestion is not running.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json | unwrap fresh [$__interval]))",
+                      "legendFormat": "new items"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom",
+                "showLegend": true,
+                "calcs": []
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-27": {
+      "kind": "Panel",
+      "spec": {
+        "id": 27,
+        "title": "News feeds failing",
+        "description": "Reads that failed, by feed, from news.feed_failed. A feed that keeps failing is broken rather than slow.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (feed) (count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.feed_failed\\\"` | json feed [$__interval]))",
+                      "legendFormat": "{{feed}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "table",
+                "placement": "right",
+                "showLegend": true,
+                "calcs": ["sum"]
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "stacking": {
+                    "mode": "normal"
+                  }
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-28": {
+      "kind": "Panel",
+      "spec": {
+        "id": 28,
+        "title": "News feeds stale or failing",
+        "description": "Polls that named a stale or failing feed. Anything above zero needs a look.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json stale, feedsFailed | line_format `{{.stale}};{{.feedsFailed}}` |~ `\\\"[^\\\\]]+` [$__range])) or vector(0)",
+                      "queryType": "instant"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "stat",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "reduceOptions": {
+                "calcs": ["lastNotNull"]
+              },
+              "colorMode": "value",
+              "graphMode": "none"
+            },
+            "fieldConfig": {
+              "defaults": {
+                "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": 0
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
     }
   },
   "layout": {
@@ -1893,7 +2078,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 44,
+            "y": 52,
             "width": 12,
             "height": 8,
             "element": {
@@ -1906,7 +2091,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 44,
+            "y": 52,
             "width": 12,
             "height": 8,
             "element": {
@@ -1919,7 +2104,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 52,
+            "y": 60,
             "width": 12,
             "height": 8,
             "element": {
@@ -1932,7 +2117,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 52,
+            "y": 60,
             "width": 12,
             "height": 8,
             "element": {
@@ -1945,7 +2130,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 60,
+            "y": 68,
             "width": 24,
             "height": 10,
             "element": {
@@ -1958,7 +2143,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 70,
+            "y": 78,
             "width": 24,
             "height": 10,
             "element": {
@@ -1971,12 +2156,51 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 80,
+            "y": 88,
             "width": 24,
             "height": 10,
             "element": {
               "kind": "ElementReference",
               "name": "panel-17"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 44,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-26"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 8,
+            "y": 44,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-27"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 16,
+            "y": 44,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-28"
             }
           }
         }

@@ -40,6 +40,26 @@ groups:
         annotations:
           summary: "A winston service crashed or did not start"
 
+  # Ingestion is the one part of winston that can stop silently: nothing it reads is published yet, so a poller that
+  # died, or a feed that answers with an error, shows only in the logs. Two ways to be broken, both worth a look:
+  # no poll reported at all for an hour (the process is down or stuck), or one feed failing three polls in a row (that
+  # feed is gone, not slow). Needs importing after the feature is deployed: before that there is nothing to count, and
+  # "no poll for an hour" would be true from the start. The same rewrite as the other rules is safe to repeat.
+  - name: winston-news
+    interval: 5m
+    rules:
+      - alert: News ingestion broken
+        # `absent_over_time` rather than `count_over_time(...) == 0`: a LogQL selector with no matching streams yields no
+        # sample at all, so a count compared to zero is empty too and never fires. Absent is the whole point here.
+        expr: |
+          absent_over_time({syslog_identifier="winston"} |= `"event":"news.poll"` [1h])
+          or
+          sum by (feed) (count_over_time({syslog_identifier="winston"} |= `"event":"news.feed_failed"` | json feed [30m])) >= 3
+        labels:
+          notify: winston
+        annotations:
+          summary: "News ingestion is not working: {{ if $labels.feed }}the feed {{ $labels.feed }} keeps failing{{ else }}no poll in the last hour{{ end }}"
+
   - name: winston-cost
     interval: 30m
     rules:
