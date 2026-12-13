@@ -45,10 +45,10 @@ const NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 
 /**
  * The sources polled, grouped by kind. Every one answered while this was built. Left out: Reuters and AP, which answer
- * 401 or 403 without a subscription; GitHub trending, which has no feed and would have to be scraped; Statistics
- * Finland, whose site no longer links a feed at all; and the Parliament, which stopped publishing feeds in 2026. The
- * Hacker News front page comes from its API; Anthropic publishes no feed of its own, so a community mirror of its
- * newsroom stands in, and its items link to anthropic.com.
+ * 401 or 403 without a subscription; the Wall Street Journal, whose feed stopped in January 2025; GitHub trending,
+ * which has no feed and would have to be scraped; Statistics Finland, whose site no longer links a feed at all; and the
+ * Parliament, which stopped publishing feeds in 2026. The Hacker News front page comes from its API; Anthropic
+ * publishes no feed of its own, so a community mirror of its newsroom stands in, and its items link to anthropic.com.
  */
 export const FEEDS = [
   // What happened, in the world and at home.
@@ -65,17 +65,53 @@ export const FEEDS = [
   { url: "https://rss.dw.com/rdf/rss-en-world", name: "DW World", parser: "rss", kind: "news" },
   { url: "https://www.france24.com/en/rss", name: "France 24", parser: "rss", kind: "news" },
   { url: "https://www.aljazeera.com/xml/rss/all.xml", name: "Al Jazeera", parser: "rss", kind: "news" },
+  { url: "https://www.euronews.com/rss", name: "Euronews", parser: "rss", kind: "news" },
+  { url: "https://www.politico.eu/feed/", name: "Politico Europe", parser: "rss", kind: "news" },
+  { url: "https://feeds.bloomberg.com/politics/news.rss", name: "Bloomberg Politics", parser: "rss", kind: "news" },
+  { url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", name: "NYT World", parser: "rss", kind: "news" },
+  { url: "https://www.scmp.com/rss/91/feed", name: "SCMP", parser: "rss", kind: "news" },
+  { url: "https://www.japantimes.co.jp/feed/", name: "Japan Times", parser: "rss", kind: "news" },
+  {
+    url: "https://www.thehindu.com/news/international/feeder/default.rss",
+    name: "The Hindu",
+    parser: "rss",
+    kind: "news",
+  },
+  { url: "https://www.abc.net.au/news/feed/51120/rss.xml", name: "ABC Australia", parser: "rss", kind: "news" },
+  {
+    url: "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf",
+    name: "allAfrica",
+    parser: "rss",
+    kind: "news",
+  },
+  // The United States.
+  { url: "https://rss.nytimes.com/services/xml/rss/nyt/US.xml", name: "NYT US", parser: "rss", kind: "news" },
+  { url: "https://feeds.washingtonpost.com/rss/national", name: "Washington Post", parser: "rss", kind: "news" },
+  { url: "https://feeds.nbcnews.com/nbcnews/public/news", name: "NBC News", parser: "rss", kind: "news" },
+  { url: "https://www.pbs.org/newshour/feeds/rss/headlines", name: "PBS NewsHour", parser: "rss", kind: "news" },
+  { url: "https://rss.politico.com/politics-news.xml", name: "Politico", parser: "rss", kind: "news" },
+  { url: "https://api.axios.com/feed/", name: "Axios", parser: "rss", kind: "news" },
   // Finland, in Finnish, plus what the government puts out.
   { url: "https://yle.fi/rss/uutiset/paauutiset", name: "Yle Uutiset", parser: "rss", kind: "news" },
   { url: "https://www.hs.fi/rss/tuoreimmat.xml", name: "Helsingin Sanomat", parser: "rss", kind: "news" },
   { url: "https://www.iltalehti.fi/rss/uutiset.xml", name: "Iltalehti", parser: "rss", kind: "news" },
   { url: "https://www.is.fi/rss/uutiset.xml", name: "Ilta-Sanomat", parser: "rss", kind: "news" },
+  { url: "https://www.mtvuutiset.fi/api/feed/rss/uutiset_uusimmat", name: "MTV Uutiset", parser: "rss", kind: "news" },
+  { url: "https://feeds.kauppalehti.fi/rss/main", name: "Kauppalehti", parser: "rss", kind: "news" },
+  { url: "https://www.tivi.fi/rss.xml", name: "Tivi", parser: "rss", kind: "news" },
   {
     url: "https://valtioneuvosto.fi/en/staattiset-feedit-en/-/asset_publisher/00Qguh1GvAiJ/rss",
     name: "Finnish Government",
     parser: "rss",
     kind: "news",
   },
+  // Tech and software.
+  { url: "https://simonwillison.net/atom/everything/", name: "Simon Willison", parser: "rss", kind: "news" },
+  { url: "https://lobste.rs/rss", name: "Lobsters", parser: "rss", kind: "news" },
+  { url: "https://lwn.net/headlines/rss", name: "LWN", parser: "rss", kind: "news" },
+  { url: "https://feeds.arstechnica.com/arstechnica/index", name: "Ars Technica", parser: "rss", kind: "news" },
+  { url: "https://blog.cloudflare.com/rss/", name: "Cloudflare Blog", parser: "rss", kind: "news" },
+  { url: "https://github.blog/feed/", name: "GitHub Blog", parser: "rss", kind: "news" },
   // What is new to read.
   { url: "https://rss.arxiv.org/rss/cs.AI", name: "arXiv cs.AI", parser: "rss", kind: "paper" },
   { url: "https://rss.arxiv.org/rss/cs.LG", name: "arXiv cs.LG", parser: "rss", kind: "paper" },
@@ -100,7 +136,7 @@ export const FEEDS = [
     parser: "rss",
     kind: "lab",
   },
-  // What the central banks say.
+  // The economy: what the central banks say, and what is made of it.
   {
     url: "https://www.federalreserve.gov/feeds/press_all.xml",
     name: "Federal Reserve",
@@ -108,6 +144,12 @@ export const FEEDS = [
     kind: "news",
   },
   { url: "https://www.ecb.europa.eu/rss/press.html", name: "ECB", parser: "rss", kind: "news" },
+  {
+    url: "https://www.economist.com/finance-and-economics/rss.xml",
+    name: "Economist Finance",
+    parser: "rss",
+    kind: "news",
+  },
 ] as const satisfies readonly NewsFeed[];
 
 export type NewsPollOptions = {
@@ -196,7 +238,7 @@ const STALE_MS = 86_400_000;
 const bySeenAt = (a: NewsItem, b: NewsItem): number => b.seenAt.localeCompare(a.seenAt) || a.url.localeCompare(b.url);
 
 /**
- * Reads the feeds a few at a time, so one slow host does not hold up the cycle and 27 of them at once do not look
+ * Reads the feeds a few at a time, so one slow host does not hold up the cycle and all of them at once do not look
  * like an attack, and logs what the cycle did. A feed that fails is logged with its name and the rest go on.
  */
 const pollOnce = async (

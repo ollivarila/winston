@@ -33,19 +33,24 @@ records when it last answered.
   at once without it rather than starting into an empty state.
 - The sources read are these, all of them news unless said otherwise:
   Hacker News front page; Yle News and Yle Uutiset; BBC World; Guardian World;
-  NPR World; DW World; France 24; Al Jazeera; Helsingin Sanomat; Iltalehti;
-  Ilta-Sanomat; the Finnish Government's press releases; arXiv cs.AI and cs.LG
-  (papers); CISA's known exploited vulnerabilities and the NVD's changed CVEs,
-  BleepingComputer, The Record, Krebs on Security and oss-security
+  NPR World; DW World; France 24; Al Jazeera; Euronews; Politico Europe;
+  Bloomberg Politics; NYT World; South China Morning Post; Japan Times; The
+  Hindu; ABC Australia; allAfrica; NYT US; Washington Post; NBC News; PBS
+  NewsHour; Politico; Axios; Helsingin Sanomat; Iltalehti; Ilta-Sanomat; MTV
+  Uutiset; Kauppalehti; Tivi; the Finnish Government's press releases; Simon
+  Willison; Lobsters; LWN; Ars Technica; the Cloudflare and GitHub blogs; arXiv
+  cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities and the NVD's
+  changed CVEs, BleepingComputer, The Record, Krebs on Security and oss-security
   (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); the
-  Federal Reserve and the ECB.
+  Federal Reserve and the ECB; the Economist's finance section.
 - A source is read every 10 minutes. All of them in a cycle take seconds. The
   first read of a process waits a few seconds, so nothing is fetched while the
   service is still starting.
 - An item is stored once, however many times it is listed again. It is the same
   item if the address is the same bar what only says where a click came from.
-- Reuters, AP and GitHub trending are not read: the first two answer 401 or 403
-  without a subscription, and the third has no feed and would have to be
+- Reuters, AP, the Wall Street Journal and GitHub trending are not read: the
+  first two answer 401 or 403 without a subscription, the third's feed has not
+  been updated since January 2025, and the last has no feed and would have to be
   scraped.
 
 **US-2**
