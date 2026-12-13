@@ -34,7 +34,7 @@ groups:
       # logged under another name, e.g. a wrapper, would go unseen.
       - alert: Winston service crashed
         expr: |
-          sum(count_over_time({syslog_identifier="systemd"} |= "winston" |~ "Failed to start|start request repeated too quickly|Failed with result|Failed at step|Main process exited, code=(?!0)" [5m])) > 0
+          sum(count_over_time({syslog_identifier="systemd"} |= "winston" |~ "Failed to start|start request repeated too quickly|Failed with result|Failed at step|Main process exited, code=(exited, status=[1-9]|killed|dumped)" [5m])) > 0
         labels:
           notify: owner
         annotations:

@@ -1671,7 +1671,7 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum(sum_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json | unwrap fresh [$__interval]))",
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.poll\"` | json fresh | unwrap fresh | __error__=\"\" [$__interval]))",
                       "legendFormat": "new items"
                     }
                   }
@@ -1729,7 +1729,7 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum by (feed) (count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.feed_failed\\\"` | json feed [$__interval]))",
+                      "expr": "sum by (feed) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.feed_failed\"` | json feed [$__interval]))",
                       "legendFormat": "{{feed}}"
                     }
                   }
@@ -1790,7 +1790,7 @@
                     "group": "loki",
                     "version": "v0",
                     "spec": {
-                      "expr": "sum(count_over_time({host=\\\"$host\\\", syslog_identifier=\\\"winston\\\"} |= `\\\"event\\\":\\\"news.poll\\\"` | json stale, feedsFailed | line_format `{{.stale}};{{.feedsFailed}}` |~ `\\\"[^\\\\]]+` [$__range])) or vector(0)",
+                      "expr": "sum(count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.poll\"` | json stale, feedsFailed | line_format `{{.stale}};{{.feedsFailed}}` |~ `\"[^\\]]+` [$__range])) or vector(0)",
                       "queryType": "instant"
                     }
                   }
