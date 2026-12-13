@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +19,12 @@ export type NewsItem = {
    * optional on what is inserted, since only the catalogue knows it and only at the time it knows it.
    */
   readonly exploitedAt?: string | null;
+  /** 0 to 1, how well it fits the filter; absent until it was judged. */
+  readonly relevance?: number | undefined;
 };
+
+/** Items that go to the agent as one event. `id` stays the same until they arrived, so sending it again is harmless. */
+export type NewsBatch = { readonly id: string; readonly items: readonly NewsItem[] };
 
 /** What inserting an item did: whether the address was new, and whether it changed a row that was already there. */
 export type InsertResult = {
@@ -58,7 +64,7 @@ export type NewsFeedHealth = {
  * What can be asked of the store. A reader may not open it: the poller owns the file, and the agent only asks how it
  * is doing, so the reader is the same store minus what writes, enforced by the open being read-only as well.
  */
-export type NewsReader = Disposable & Pick<NewsStore, "feeds" | "feedHealth" | "listRecent" | "unseenBy" | "close">;
+export type NewsReader = Disposable & Pick<NewsStore, "feeds" | "feedHealth" | "listRecent" | "close">;
 
 export type NewsStore = Disposable & {
   /**
@@ -84,8 +90,26 @@ export type NewsStore = Disposable & {
   ): void;
   /** Everything published or seen since `since`, newest first. */
   listRecent(since: Date): readonly NewsItem[];
-  /** Stored at or after `since` from `source`; newest first. For delivery, so only what arrived after the last poll. */
-  unseenBy(source: string, since: Date): readonly NewsItem[];
+  /**
+   * What is still news at `at` and was not judged yet: the newest of each source, then the second newest of each, and so
+   * on, so a source that gives hundreds at once does not keep the others waiting.
+   */
+  unjudged(at: Date, limit: number): readonly NewsItem[];
+  setRelevance(url: string, relevance: number): void;
+  /**
+   * The items to send next: the batch that did not arrive yet if there is one, otherwise a new one of the `limit` most
+   * relevant items that are still news at `at`, reach `minRelevance` and were in no batch before, at most `perSource`
+   * of each source.
+   */
+  nextBatch(
+    at: Date,
+    options: { readonly minRelevance: number; readonly limit: number; readonly perSource: number },
+  ): NewsBatch | undefined;
+  markSent(batchId: string, at: Date): void;
+  /** How many batches were sent after `since`. */
+  sentSince(since: Date): number;
+  /** Takes everything that could still be judged or sent at `at` out of the running, for good. Returns how much it was. */
+  skipUnsent(at: Date): number;
   /** When something from `source` was last stored, or undefined if never: when a source that lists everything it has was last read. */
   lastSeen(source: string): Date | undefined;
   /** The newest `published_at` stored from `source`, or undefined if none: how far a catalogue that lists everything was read. */
@@ -127,7 +151,10 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       summary TEXT,
       published_at TEXT,
       seen_at TEXT NOT NULL,
-      exploited_at TEXT
+      exploited_at TEXT,
+      relevance REAL,
+      batch_id TEXT,
+      sent_at TEXT
     );
     CREATE INDEX IF NOT EXISTS item_seen_at ON item (seen_at DESC);
     CREATE INDEX IF NOT EXISTS item_source_seen_at ON item (source, seen_at DESC);
@@ -145,9 +172,16 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     -- From when items were dropped after 30 days: the addresses that could not come back. Now they may.
     DROP TABLE IF EXISTS seen_url;
   `);
-  // A store from before this column: adding it is enough, the old rows simply are not exploited.
+  // A store from before these columns: adding them is enough, the old rows simply are not exploited, judged or sent.
   const columns = db.prepare("PRAGMA table_info(item)").all() as unknown as readonly { name: string }[];
-  if (!columns.some(({ name }) => name === "exploited_at")) db.exec("ALTER TABLE item ADD COLUMN exploited_at TEXT");
+  for (const [name, type] of [
+    ["exploited_at", "TEXT"],
+    ["relevance", "REAL"],
+    ["batch_id", "TEXT"],
+    ["sent_at", "TEXT"],
+  ] as const) {
+    if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE item ADD COLUMN ${name} ${type}`);
+  }
   // Likewise; the next read of each feed fills it in.
   const feedColumns = db.prepare("PRAGMA table_info(feed)").all() as unknown as readonly { name: string }[];
   if (!feedColumns.some(({ name }) => name === "newest_at")) db.exec("ALTER TABLE feed ADD COLUMN newest_at TEXT");
@@ -156,7 +190,11 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     `INSERT INTO item (url, source, title, summary, published_at, seen_at, exploited_at)
      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url) DO NOTHING`,
   );
-  const markExploited = db.prepare("UPDATE item SET exploited_at = ? WHERE url = ? AND exploited_at IS NULL");
+  // That it is exploited now is news of its own, so it is judged and sent again.
+  const markExploited = db.prepare(
+    `UPDATE item SET exploited_at = ?, relevance = NULL, batch_id = NULL, sent_at = NULL
+     WHERE url = ? AND exploited_at IS NULL`,
+  );
   const upsertFeed = db.prepare(
     `INSERT INTO feed (url, name, kind, parser) VALUES (?, ?, ?, ?)
      ON CONFLICT (url) DO UPDATE SET name = excluded.name, kind = excluded.kind, parser = excluded.parser`,
@@ -175,7 +213,30 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     WHERE name = ?
   `);
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
-  const unseenBy = db.prepare(`${ITEM} WHERE source = ? AND seen_at >= ? ORDER BY seen_at DESC`);
+  const unjudged = db.prepare(
+    `${ITEM} WHERE relevance IS NULL AND batch_id IS NULL AND ${STILL_NEWS}
+    ORDER BY ROW_NUMBER() OVER (PARTITION BY source ORDER BY seen_at DESC, url), seen_at DESC LIMIT :limit`,
+  );
+  const setRelevance = db.prepare("UPDATE item SET relevance = ? WHERE url = ?");
+  const unsentBatch = db.prepare("SELECT MIN(batch_id) AS id FROM item WHERE batch_id IS NOT NULL AND sent_at IS NULL");
+  const createBatch = db.prepare(`
+    UPDATE item SET batch_id = :id WHERE url IN (
+      SELECT url FROM (
+        SELECT url, relevance, seen_at,
+               ROW_NUMBER() OVER (PARTITION BY source ORDER BY relevance DESC, seen_at DESC) AS place
+        FROM item WHERE batch_id IS NULL AND relevance >= :minRelevance AND ${STILL_NEWS}
+      ) WHERE place <= :perSource ORDER BY relevance DESC, seen_at DESC LIMIT :limit)
+  `);
+  const batchItems = db.prepare(`${ITEM} WHERE batch_id = ? ORDER BY relevance DESC, url`);
+  const markSent = db.prepare("UPDATE item SET sent_at = ? WHERE batch_id = ?");
+  // Put in a batch that counts as sent, so neither judging nor batching finds them again.
+  const skipUnsent = db.prepare(`
+    UPDATE item SET batch_id = 'skipped', sent_at = :at
+    WHERE sent_at IS NULL AND (batch_id IS NOT NULL OR ${STILL_NEWS})
+  `);
+  const sentSince = db.prepare(
+    "SELECT COUNT(DISTINCT batch_id) AS sent FROM item WHERE sent_at > ? AND batch_id <> 'skipped'",
+  );
   const lastSeen = db.prepare("SELECT MAX(seen_at) AS seen_at FROM item WHERE source = ?");
   const latestPublished = db.prepare("SELECT MAX(published_at) AS published_at FROM item WHERE source = ?");
 
@@ -201,7 +262,19 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       recordPoll.run(at.toISOString(), ok, ok, error === undefined ? null : message(error), newestAt ?? null, name);
     },
     listRecent: (since) => items(listRecent.all(since.toISOString())),
-    unseenBy: (source, since) => items(unseenBy.all(source, since.toISOString())),
+    unjudged: (at, limit) => items(unjudged.all({ ...newsSince(at), limit })),
+    setRelevance: (url, relevance) => void setRelevance.run(relevance, url),
+    nextBatch: (at, options) => {
+      let { id } = unsentBatch.get() as { id: string | null };
+      if (id === null) {
+        id = randomUUID();
+        if (Number(createBatch.run({ ...newsSince(at), ...options, id }).changes) === 0) return undefined;
+      }
+      return { id, items: items(batchItems.all(id)) };
+    },
+    markSent: (id, sentAt) => void markSent.run(sentAt.toISOString(), id),
+    sentSince: (since) => Number(sentSince.get(since.toISOString())?.sent),
+    skipUnsent: (at) => Number(skipUnsent.run({ ...newsSince(at), at: at.toISOString() }).changes),
     lastSeen: (source) => {
       const { seen_at: seenAt } = (lastSeen.get(source) ?? {}) as { seen_at?: string | null };
       return seenAt ? new Date(seenAt) : undefined;
@@ -270,14 +343,12 @@ export const openNewsReader = (path: string): NewsReader | undefined => {
     FROM feed ORDER BY feed.kind, feed.name
   `);
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
-  const unseenBy = db.prepare(`${ITEM} WHERE source = ? AND seen_at >= ? ORDER BY seen_at DESC`);
   const feeds = db.prepare("SELECT url, name, kind, parser FROM feed ORDER BY kind, name");
 
   return {
     feeds: () => feeds.all() as unknown as readonly NewsFeed[],
     feedHealth: () => health(feedHealth.all()),
     listRecent: (since) => items(listRecent.all(since.toISOString())),
-    unseenBy: (source, since) => items(unseenBy.all(source, since.toISOString())),
     close: () => db.close(),
     [Symbol.dispose]: () => db.close(),
   };
@@ -286,7 +357,22 @@ export const openNewsReader = (path: string): NewsReader | undefined => {
 /** How long a statement waits for the other process to finish writing before it gives up: both writes are short. */
 const BUSY_TIMEOUT_MS = 5_000;
 
-const ITEM = "SELECT url, source, title, summary, published_at, seen_at, exploited_at FROM item";
+const ITEM = "SELECT url, source, title, summary, published_at, seen_at, exploited_at, relevance FROM item";
+
+/**
+ * Found lately and not old already then: a feed read for the first time lists its archive too, and NVD lists old CVEs
+ * whenever they change. What CISA just called exploited counts however old it is.
+ */
+const STILL_NEWS =
+  "((seen_at >= :seen AND (published_at IS NULL OR published_at >= :dated)) OR exploited_at >= :dated)";
+
+/** `STILL_NEWS`'s parameters. A date may be no more than the day, and CISA's come late, so dates get a day more. */
+const newsSince = (at: Date) => ({
+  seen: new Date(at.getTime() - DAY_MS).toISOString(),
+  dated: new Date(at.getTime() - 2 * DAY_MS).toISOString(),
+});
+
+const DAY_MS = 86_400_000;
 
 /** Rows of the feed-health query, which two opens share. */
 const health = (rows: readonly Record<string, unknown>[]): readonly NewsFeedHealth[] =>
@@ -311,6 +397,7 @@ const items = (rows: readonly Record<string, unknown>[]): readonly NewsItem[] =>
     publishedAt: (row.published_at as string | null) ?? null,
     seenAt: String(row.seen_at),
     exploitedAt: (row.exploited_at as string | null) ?? null,
+    relevance: (row.relevance as number | null) ?? undefined,
   }));
 
 /** A feed not read for this long is gone from the list, which is how a removed one leaves. */

@@ -2,7 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { createNewsExtension } from "./extension.ts";
+import { createNewsExtension, createNewsFilterExtension } from "./extension.ts";
+import { newsFilterPath, openNewsFilter } from "./filter.ts";
 import { newsStorePath, openNewsReader, openNewsStore } from "./store.ts";
 
 const at = new Date("2026-12-13T10:00:00Z");
@@ -113,4 +114,59 @@ it("never throws at the model when the store went away under it", async () => {
   const answer = await ask(() => gone);
 
   expect(answer).toContain("cannot be read");
+});
+
+/** Calls one of the filter's tools the way the model would. */
+const callFilter = async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
+  const extension = createNewsFilterExtension(
+    openNewsFilter(newsFilterPath(dir)),
+    () => openNewsReader(path),
+    () => at,
+  );
+  const tool = extension.tools?.find((candidate) => candidate.name === name);
+  const { output } = (await tool?.execute(args as never, {} as never, {} as never)) ?? {};
+  return String((output?.[0] as { text: string } | undefined)?.text);
+};
+
+it("replaces the filter, for the news reader too", async () => {
+  expect(await callFilter("news_filter")).toContain("Major world events");
+
+  await callFilter("news_filter_set", { prompt: "Only about saunas" });
+
+  expect(await callFilter("news_filter")).toMatch(/^Only about saunas\n/);
+  // The reader is another process: it opens the same file by itself.
+  expect(await openNewsFilter(newsFilterPath(dir)).read()).toBe("Only about saunas");
+});
+
+it("shows what the filter let through and what it only just kept out", async () => {
+  expect(await callFilter("news_filter")).toContain("Nothing judged");
+
+  const poller = openNewsStore(path, at);
+  for (const [title, relevance] of [
+    ["Through", 0.9],
+    ["Far off", 0.01],
+    ["Close", 0.6],
+  ] as const) {
+    const url = `https://example.org/${title}`;
+    poller.insert({ url, source: "Example", title, summary: null, publishedAt: null, seenAt: at.toISOString() });
+    poller.setRelevance(url, relevance);
+  }
+  poller.close();
+
+  const answer = await callFilter("news_filter");
+  expect(answer).toContain("3 judged, 1 let through");
+  expect(answer).toMatch(/Through[\s\S]*kept out:\n0\.60 Example: Close\n0\.01 Example: Far off/);
+});
+
+it("turns news off and on for the news reader, and says when it is off", async () => {
+  const reader = openNewsFilter(newsFilterPath(dir));
+  expect(await reader.isOn()).toBe(true);
+
+  await callFilter("news_toggle", { on: false });
+  expect(await reader.isOn()).toBe(false);
+  expect(await callFilter("news_filter")).toMatch(/^OFF/);
+
+  await callFilter("news_toggle", { on: true });
+  expect(await reader.isOn()).toBe(true);
+  expect(await callFilter("news_filter")).not.toContain("OFF");
 });

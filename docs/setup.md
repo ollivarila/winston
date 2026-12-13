@@ -71,11 +71,11 @@ The dashboard's "Database size" panel reads Grafana's default Prometheus datasou
 
 ## News
 
-Nothing to configure: the sources are in the code, and the store is a file, `news.sqlite`, in the data directory, created on first start. It belongs to winston's user like the rest of that directory.
+Nothing more to configure: the sources are in the code, the filter uses `OPENROUTER_API_KEY`, and the store is a file, `news.sqlite`, in the data directory, created on first start. It belongs to winston's user like the rest of that directory.
 
-The news reader runs as the `news` publisher unit, `winston-publisher@news`, which a release starts and checks like the other services. It needs nothing else, and nothing needs it: it publishes nothing yet. Check it with `journalctl --user -u winston-publisher@news` for the line each cycle logs, or ask `news_status` in Discord. Its lines carry the same syslog identifier as the rest of winston, so the dashboard and the alerts see them.
+The news reader runs as the `news` publisher unit, `winston-publisher@news`, which a release starts and checks like the other services. Check it with `journalctl --user -u winston-publisher@news` for the line each cycle logs, or ask `news_status` in Discord. Its lines carry the same syslog identifier as the rest of winston, so the dashboard and the alerts see them.
 
-Its alert rule is new, so import the rules again after the first deploy, as below: until then, a reader that stops is only visible in those logs.
+Its alert rules are new, so import the rules again after the first deploy, as [above](#grafana): until then, a reader that stops is only visible in those logs. The dashboard has new panels too.
 
 ## Deploy
 

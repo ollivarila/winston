@@ -106,19 +106,6 @@ it("takes back an item an older version dropped and remembered", () => {
   store.close();
 });
 
-it("gives the items of one source seen since a time, so delivery sees each once", () => {
-  const store = openNewsStore(path, at);
-  store.insert(item("https://example.org/a", "2026-12-13T10:00:00.000Z"));
-  store.insert({ ...item("https://example.org/b", "2026-12-13T11:00:00.000Z"), source: "Yle News" });
-  expect(store.unseenBy("Hacker News", new Date("2026-12-13T10:00:00Z")).map(({ url }) => url)).toEqual([
-    "https://example.org/a",
-  ]);
-  expect(store.unseenBy("Yle News", new Date("2026-12-13T10:00:01Z")).map(({ url }) => url)).toEqual([
-    "https://example.org/b",
-  ]);
-  store.close();
-});
-
 it("keeps a feed once, and a newer name replaces the old one", () => {
   const store = openNewsStore(path, at);
   store.upsertFeed({ url: "https://example.org/rss", name: "Example", parser: "rss", kind: "news" });

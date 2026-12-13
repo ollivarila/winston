@@ -40,7 +40,7 @@ groups:
         annotations:
           summary: "A winston service crashed or did not start"
 
-  # Ingestion is the one part of winston that can stop silently: nothing it reads is published yet, so a poller that
+  # Ingestion is the one part of winston that can stop silently: no news looks like a calm day, so a poller that
   # died, or a feed that answers with an error, shows only in the logs. Two ways to be broken, both worth a look:
   # no poll reported at all for an hour (the process is down or stuck), or one feed failing three polls in a row (that
   # feed is gone, not slow). Needs importing after the feature is deployed: before that there is nothing to count, and
@@ -69,12 +69,22 @@ groups:
         annotations:
           summary: "The news feed {{ $labels.feed }} answers, but lists nothing from the last 30 days: it may have moved to another address"
 
+      # Nothing reaches winston while the filter's model gives no answers. He cannot fix it: the provider is down, the key
+      # is refused or the credits are gone.
+      - alert: News filter failing
+        expr: |
+          sum(count_over_time({syslog_identifier="winston"} |= `"event":"news.filter_failed"` [30m])) >= 3
+        labels:
+          notify: owner
+        annotations:
+          summary: "The news filter's model keeps failing, so winston may get no news"
+
   - name: winston-cost
     interval: 30m
     rules:
       - alert: Winston cost
         expr: |
-          sum(sum_over_time({syslog_identifier="winston"} |= `"event":"model.response"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 5
+          sum(sum_over_time({syslog_identifier="winston"} |~ `"event":"(model.response|news.filter)"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 5
         labels:
           notify: owner
         annotations:

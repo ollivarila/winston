@@ -1,6 +1,6 @@
 import { log } from "../../shared/log.ts";
-import { toEvents } from "./delivery.ts";
 import { type FeedEntry, normalizeUrl, parseFeed } from "./feed.ts";
+import { pool } from "./pool.ts";
 import { isQuiet, type NewsFeed, type NewsItem, type NewsStore } from "./store.ts";
 
 /** The stories read per poll; the front page holds more, the rest is picked up later if still there. */
@@ -204,6 +204,8 @@ export type NewsPollOptions = {
   readonly pollOnStart?: boolean;
   /** The wait before the first read, so a unit that is still coming up does no network work. */
   readonly startDelayMs?: number;
+  /** Runs after each read, with what is new in the store; `signal` aborts when the poller stops. */
+  readonly onPolled?: (signal: AbortSignal) => Promise<void>;
 };
 
 export type NewsPoller = AsyncDisposable & {
@@ -224,6 +226,7 @@ export const startNewsPoller = (
     concurrency = CONCURRENCY,
     pollOnStart = true,
     startDelayMs = START_DELAY_MS,
+    onPolled,
   }: NewsPollOptions = {},
 ): NewsPoller => {
   const stopped = new AbortController();
@@ -237,8 +240,8 @@ export const startNewsPoller = (
       wait = everyMs;
       store.forgetGoneFeeds(now());
       try {
-        // Nothing goes out yet; see delivery.ts for the one place that decides what does.
-        log.info("news.delivered", { published: toEvents(await poll()).length });
+        await poll();
+        await onPolled?.(stopped.signal);
       } catch (error) {
         log.error("news.poll_failed", { error });
       }
@@ -341,15 +344,6 @@ const pollOnce = async (
   };
   log.info("news.poll", { ...summary });
   return stored.toSorted(bySeenAt);
-};
-
-/** Runs `work` on each of `items`, at most `limit` at a time. */
-const pool = async <T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> => {
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) await work(items[next++] as T);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 };
 
 /**

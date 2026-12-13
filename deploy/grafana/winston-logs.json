@@ -1895,6 +1895,213 @@
           }
         }
       }
+    },
+    "panel-30": {
+      "kind": "Panel",
+      "spec": {
+        "id": 30,
+        "title": "News filter",
+        "description": "Items the filter judged, let through and could not judge, from its summary line per read.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.filter\"` | json judged | unwrap judged | __error__=\"\" [$__interval]))",
+                      "legendFormat": "judged"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "B",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.filter\"` | json passed | unwrap passed | __error__=\"\" [$__interval]))",
+                      "legendFormat": "let through"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "C",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.filter\"` | json failed | unwrap failed | __error__=\"\" [$__interval]))",
+                      "legendFormat": "failed"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom",
+                "showLegend": true,
+                "calcs": []
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-31": {
+      "kind": "Panel",
+      "spec": {
+        "id": 31,
+        "title": "News let through by source",
+        "description": "Which sources the items sent to winston came from, from news.judged.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum by (source) (count_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.judged\"` | json source, passed | passed=\"true\" [$__interval]))",
+                      "legendFormat": "{{source}}"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom",
+                "showLegend": true,
+                "calcs": []
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60
+                }
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
+    },
+    "panel-32": {
+      "kind": "Panel",
+      "spec": {
+        "id": 32,
+        "title": "News filter cost",
+        "description": "What the filter model cost, in dollars. Not part of the model cost panels.",
+        "links": [],
+        "data": {
+          "kind": "QueryGroup",
+          "spec": {
+            "queries": [
+              {
+                "kind": "PanelQuery",
+                "spec": {
+                  "refId": "A",
+                  "hidden": false,
+                  "query": {
+                    "kind": "DataQuery",
+                    "group": "loki",
+                    "version": "v0",
+                    "spec": {
+                      "expr": "sum(sum_over_time({host=\"$host\", syslog_identifier=\"winston\"} |= `\"event\":\"news.filter\"` | json costUsd | unwrap costUsd | __error__=\"\" [$__interval]))",
+                      "legendFormat": "cost"
+                    }
+                  }
+                }
+              }
+            ],
+            "transformations": [],
+            "queryOptions": {}
+          }
+        },
+        "vizConfig": {
+          "kind": "VizConfig",
+          "group": "timeseries",
+          "version": "13.0.0",
+          "spec": {
+            "options": {
+              "legend": {
+                "displayMode": "list",
+                "placement": "bottom",
+                "showLegend": true,
+                "calcs": []
+              }
+            },
+            "fieldConfig": {
+              "defaults": {
+                "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 60
+                },
+                "unit": "currencyUSD"
+              },
+              "overrides": []
+            }
+          }
+        }
+      }
     }
   },
   "layout": {
@@ -2139,7 +2346,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 52,
+            "y": 60,
             "width": 12,
             "height": 8,
             "element": {
@@ -2152,7 +2359,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 52,
+            "y": 60,
             "width": 12,
             "height": 8,
             "element": {
@@ -2165,7 +2372,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 60,
+            "y": 68,
             "width": 12,
             "height": 8,
             "element": {
@@ -2178,7 +2385,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 12,
-            "y": 60,
+            "y": 68,
             "width": 12,
             "height": 8,
             "element": {
@@ -2191,7 +2398,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 68,
+            "y": 76,
             "width": 24,
             "height": 10,
             "element": {
@@ -2204,7 +2411,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 78,
+            "y": 86,
             "width": 24,
             "height": 10,
             "element": {
@@ -2217,7 +2424,7 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 88,
+            "y": 96,
             "width": 24,
             "height": 10,
             "element": {
@@ -2269,12 +2476,51 @@
           "kind": "GridLayoutItem",
           "spec": {
             "x": 0,
-            "y": 98,
+            "y": 106,
             "width": 24,
             "height": 8,
             "element": {
               "kind": "ElementReference",
               "name": "panel-29"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 0,
+            "y": 52,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-30"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 8,
+            "y": 52,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-31"
+            }
+          }
+        },
+        {
+          "kind": "GridLayoutItem",
+          "spec": {
+            "x": 16,
+            "y": 52,
+            "width": 8,
+            "height": 8,
+            "element": {
+              "kind": "ElementReference",
+              "name": "panel-32"
             }
           }
         }

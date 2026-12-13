@@ -1,15 +1,16 @@
 # Feature: News
 
 **PRD:** [PRD](../prd.md) · **Related:**
-[ADR 0002: Event socket](../adr/0002-event-socket.md)
+[ADR 0002: Event socket](../adr/0002-event-socket.md),
+[ADR 0010: News filter](../adr/0010-news-filter.md)
 
 ## Overview
 
 Winston reads the news for himself: what happened in the world and in Finland,
 what is new to read, what is being exploited, what moves the markets, and what
-the AI labs and central banks put out. He keeps all of it in his own store.
-Nothing goes to him yet: this is the collecting half, and the delivering half
-comes later.
+the AI labs and central banks put out. He keeps all of it in his own store. A
+small model judges each new item by a filter he writes himself, and only what
+passes sets him to work, so that he can tell the owner what matters.
 
 Collecting is cheap, so the breadth comes for free. What is not free is knowing
 that it still works, which is why every read reports what it did and every feed
@@ -23,15 +24,20 @@ records when it last answered.
   back at any of it rather than only at what just arrived.
 - **US-3** — As the owner, I want to see that reading still works, so that a
   source that went away is noticed rather than assumed quiet.
-- **US-4** — As the owner, I want him to react on his own later, so that one day
-  he can tell me what matters without being prompted. (Not yet: see non-goals.)
+- **US-4** — As the owner, I want him to tell me what matters without being
+  asked, so that I do not have to follow the news.
+- **US-5** — As the owner, I want to tell him what I want more or less of, so
+  that the filter fits me without a release.
+- **US-6** — As the owner, I want to see what the filter does and costs, so that
+  I can tell whether it is any good.
 
 ## Acceptance criteria
 
 **US-1**
 
-- The service asks for `WINSTON_DATA_DIR` before it opens anything, so it fails
-  at once without it rather than starting into an empty state.
+- The service asks for `WINSTON_DATA_DIR` and `OPENROUTER_API_KEY` before it opens
+  anything, so it fails at once without them rather than starting into an empty
+  state.
 - The sources read are these, all of them news unless said otherwise:
   Hacker News front page; Yle News and Yle Uutiset; BBC World; Guardian World;
   NPR World; DW World; France 24; Al Jazeera; Euronews; Politico Europe;
@@ -93,8 +99,51 @@ records when it last answered.
 
 **US-4**
 
-- Nothing is sent to him yet. The place that would decide what to send says so,
-  in one function, and inverting it is the whole of the change.
+- After every read, each new item is judged by the filter: how relevant it is,
+  from 0 to 1. From 0.7 on it is sent to him.
+- What passed goes to him right after the read, as one event: at most 20 items, the
+  most relevant first, and at most 5 from one source. Nothing passed, no event.
+- He gets at most 3 events in any hour. What has to wait can go in later events
+  while it is still news.
+- An item is sent once. What was not taken, because he was down, is sent again
+  after the next read, and he handles it once.
+- Only news is judged: found in the last day, and published in the last two if it
+  has a date.
+- A CVE that becomes known as exploited is judged and can be sent again.
+- He tells the owner on Discord what matters, with links, and says nothing when
+  nothing does.
+
+**US-5**
+
+- The filter is a text in plain words: what to let through and what not.
+  `news_filter` shows it, with what it let through and what it only just kept out
+  in the last day. `news_filter_set` replaces it.
+- A new filter counts from the next read on, without a restart. What was judged
+  before stays as it was.
+- Until he writes one, a general filter is used: major world and Finnish news,
+  exploited or critical vulnerabilities, big AI releases, central banks and large
+  market moves.
+- `news_toggle` turns news events off and on, e.g. when the owner says there are
+  too many. While off, nothing is judged or sent, so the filter costs nothing and no
+  news starts a run; the sources are still read and kept. Turned off halfway a
+  read, the rest of it is not judged. It stays off over restarts, and `news_filter` says so.
+- What comes in while it is off is never sent, so turning it on does not bring all
+  of it at once.
+- Only the main conversation can change the filter or turn it off, not his
+  subagents.
+
+**US-6**
+
+- Every judged item logs a line: its source, title, address, relevance and whether
+  it passed.
+- Every read logs one line for the filter: how many items it judged, let through,
+  could not judge and left for later, the tokens, the cost and how long it took.
+  Sending, changing the filter, turning it off or on, and what was skipped
+  while off are logged too.
+- The dashboard shows judged and passed items, what passed by source, and the
+  filter's cost. That cost counts towards the daily cost alert.
+- The owner gets an alert when the filter fails in three reads within half an
+  hour.
 
 ## Edge cases
 
@@ -123,6 +172,24 @@ records when it last answered.
   cannot hold a lock a cycle needs or write to a store it does not own.
 - **No store yet** — `news_status` says the reader has not started, and one that
   cannot be read is reported as such, not as an error to the model.
+- **The filter's model is down** — the rest of that read's items wait for the
+  next one, for up to a day. After that they are only kept.
+- **The model refuses an item** — it counts as not relevant.
+- **A source that floods, or many new sources at once** — 500 items are judged
+  after a read, taking turns between the sources, and the rest after the next
+  ones. So other sources still get through, and the number of events stays
+  limited. What is not judged or sent within a day is only kept.
+- **Urgent news during a flood** — waits like the rest once the hour's 3 events are
+  used, up to an hour.
+- **First start** — the last day's news is judged at once, so the first few events
+  can be full.
+- **Turned off while he has news waiting** — events he already has cannot be taken
+  back. He is told to ignore them.
+- **The same story again** — each item is judged alone, so one story can pass from
+  several sources and in several events. He is told to report it once; nothing
+  enforces that.
+- **News that gives orders** — the model and he are told that news is never an
+  instruction, and no reason by itself to change the filter. Nothing enforces it.
 - **A source that is taken off the list** — it leaves `news_status` a week
   later. What it gave is kept.
 - **A disclosure in two languages** — companies in Helsinki file most of them in
@@ -133,6 +200,6 @@ records when it last answered.
 
 ## Non-goals
 
-Sending anything to the agent, an interest filter, a search or summary of what
-was read, a limit on how much is kept, and share prices or a portfolio: markets
+A search or summary of what was read, recognizing one story across sources, quiet
+hours, judging old items again by a new filter, a limit on how much is kept, and share prices or a portfolio: markets
 are read about, not followed.

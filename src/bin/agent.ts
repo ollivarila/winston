@@ -19,7 +19,8 @@ import { createGrafanaExtension } from "../features/grafana/extension.ts";
 import { createLogsExtension } from "../features/logs/extension.ts";
 import { connectMcp, defaultMcpServers } from "../features/mcp/mcp.ts";
 import { createMemoryExtension } from "../features/memory/extension.ts";
-import { createNewsExtension } from "../features/news/extension.ts";
+import { createNewsExtension, createNewsFilterExtension } from "../features/news/extension.ts";
+import { newsFilterPath, openNewsFilter } from "../features/news/filter.ts";
 import { newsStorePath, openNewsReaderWhenReady } from "../features/news/store.ts";
 import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
@@ -71,6 +72,7 @@ await using winston = await startWinston(
       ...(voiceRoom ? [createVoiceExtension(voiceRoom, speech)] : []),
       createCronExtension(cronJobs),
       createGrafanaExtension(),
+      createNewsFilterExtension(openNewsFilter(newsFilterPath(config.dataDir)), news),
       SubagentExtension,
       GoalExtension,
     ],

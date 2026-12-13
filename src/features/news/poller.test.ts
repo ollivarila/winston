@@ -519,3 +519,25 @@ it("does not call a feed quiet because another one gave its items first", async 
   expect(health.map(({ newestAt }) => newestAt)).toEqual(["2026-12-12T00:00:00.000Z", "2026-12-12T00:00:00.000Z"]);
   vi.restoreAllMocks();
 });
+
+it("hands over after every read, with what it found in the store, also when that failed before", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const seen: number[] = [];
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [yle]: () => rss(item(1)) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    startDelayMs: 0,
+    everyMs: 5,
+    onPolled: async () => {
+      seen.push(store.listRecent(new Date(0)).length);
+      if (seen.length === 1) throw new Error("broken once");
+    },
+  });
+  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(1));
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(seen[0]).toBe(1);
+  vi.restoreAllMocks();
+});
