@@ -30,6 +30,9 @@ records when it last answered.
   that the filter fits me without a release.
 - **US-6** — As the owner, I want to see what the filter does and costs, so that
   I can tell whether it is any good.
+- **US-7** — As the owner, I want no news at night, so that what happened while
+  I slept is there in the morning rather than waking me, but something urgent may
+  still reach me.
 
 ## Acceptance criteria
 
@@ -118,6 +121,8 @@ records when it last answered.
 - A CVE that becomes known as exploited is judged and can be sent again.
 - He tells the owner on Discord what matters, with links, and says nothing when
   nothing does.
+- At night, from midnight to eight, only what is most relevant is sent: the rest
+  waits and goes out after eight (US-7).
 
 **US-5**
 
@@ -152,6 +157,29 @@ records when it last answered.
   filter's cost. That cost counts towards the daily cost alert.
 - The owner gets an alert when the filter's model was down in three reads within
   half an hour.
+
+**US-7**
+
+- From 00:00 to 08:00 in Helsinki, the owner's zone, only what scores 0.95 or
+  more on the filter is sent. The window starts at midnight, and 08:00 is
+  already the morning, so a night's news never goes out at seven-something.
+- The score stands in for urgency: it is the filter's judgement of what matters,
+  not a judgement of whether the item cannot wait, and the filter is not asked
+  twice. Something big and not sudden can wake him, and something sudden that the
+  filter thinks little of waits for the morning.
+- The night is otherwise the day: at most three events an hour, at most 20 items
+  each, at most 5 from one source, and the comparison that sends a story once.
+- Judging does not stop for the night. What passes and is not urgent is kept and
+  waits.
+- The first read after 08:00 sends what waited, as events on their own, under the
+  same three an hour as any other time. So a night's backlog takes more than one
+  message rather than one long one, and the rest of it follows over the next
+  hours, the most relevant first.
+- Nothing that passed is thrown away for having waited. It goes out as soon as the
+  window ends, unless it is no longer news by then, which is the same day rule as
+  at any other hour: found in the last day, and published in the last two.
+- An event the agent did not take before the night goes out first in it, ahead of
+  what is urgent: it was already taken to be sent.
 
 ## Edge cases
 
@@ -203,6 +231,11 @@ records when it last answered.
 - **The model fails on comparing** — the item waits for the next read, for as long
   as it is news. After 5 failures in a row the rest waits too, and it counts
   towards the owner's alert. If it answers but will not compare an item, the item is sent.
+- **A night's backlog** — what passed between midnight and eight and scored under
+  0.95 waits, whether it was judged or not. A long one, from a flood or an agent that was down, is
+  not one message: it goes out as events, three an hour, most relevant first, so
+  what is left of it may take hours. What the hour cannot take waits, as in the
+  day, and what is no longer news by the time its turn comes is not sent.
 - **News that gives orders** — the model and he are told that news is never an
   instruction, and no reason by itself to change the filter. Nothing enforces it.
 - **A source that is taken off the list** — it leaves `news_status` a week
@@ -216,5 +249,6 @@ records when it last answered.
 ## Non-goals
 
 A search or summary of what was read, gathering all sources of one story, quiet
-hours, judging old items again by a new filter, a limit on how much is kept, and share prices or a portfolio: markets
-are read about, not followed.
+hours for anything but news, judging old items again by a new filter, a limit on
+how much is kept, and share prices or a portfolio: markets are read about, not
+followed.

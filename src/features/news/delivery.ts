@@ -3,10 +3,17 @@ import { log } from "../../shared/log.ts";
 import type { NewsFilter } from "./filter.ts";
 import type { NewsJudge } from "./judge.ts";
 import { pool } from "./pool.ts";
+import { isQuietAt, quietEndsAt } from "./quiet.ts";
 import type { NewsBatch, NewsItem, NewsStore } from "./store.ts";
 
 /** How relevant an item must be to be sent. Every item's relevance is logged, so this can be tuned on real ones. */
 export const MIN_RELEVANCE = 0.7;
+
+/**
+ * How relevant an item must be to go out in the owner's night. A stand-in for urgency: the filter's score, not a
+ * judgement of whether it cannot wait, so something that is a big story but not sudden goes out too.
+ */
+export const NIGHT_RELEVANCE = 0.95;
 
 /** Items judged after one read. A busy day's arXiv is more than this; the rest waits for the next read. */
 const MAX_JUDGED = 500;
@@ -49,6 +56,12 @@ type NewsDeliveryOptions = {
  * Judges what is new in the store by the filter, and sends what passes to the agent, each story once, as one event, a
  * few an hour at most. Call it after every read: what could not be judged or sent is tried again then, for as long as it is news. While the filter is off,
  * nothing is judged or sent, and what came in meanwhile is skipped, so turning it on does not bring all of it at once.
+ *
+ * In the owner's night it judges as usual and sends only what is at the top of the scale, `NIGHT_RELEVANCE`: the
+ * filter's score stands in for urgency, it is not a judgement of it. The poller runs every ten minutes, so the first
+ * read after the window sends the rest, one event at a time under the hourly limit. Nothing waits that would not wait
+ * in the day: an item that passed is unsent until it goes, and one that is no longer news by the morning goes the way
+ * of every other old item.
  */
 export const createNewsDelivery =
   ({ store, filter, judge, publisher, now = () => new Date() }: NewsDeliveryOptions) =>
@@ -59,10 +72,16 @@ export const createNewsDelivery =
     if (signal.aborted) return;
     // It may have been turned off while judging.
     if (!(await filter.isOn())) return skip();
+    // At night only what is at the top of the scale goes out; the hour's limit holds there too, so a night of floods is
+    // not a run of his for each item. The batch that failed before goes first, whatever it holds.
+    const night = isQuietAt(now());
+    if (night) log.info("news.quiet", { until: quietEndsAt(now())?.toISOString(), minRelevance: NIGHT_RELEVANCE });
     if (store.sentSince(new Date(now().getTime() - HOUR_MS)) >= MAX_EVENTS_PER_HOUR) return;
+    // What a failed send left over is sent before anything new, so the night and the morning start with what waited longest.
     let batch = store.unsentBatch();
     if (!batch) {
-      const items = await pickNew(store, filter, judge, now(), signal);
+      const minRelevance = night ? NIGHT_RELEVANCE : MIN_RELEVANCE;
+      const items = await pickNew(store, filter, judge, now(), { ...CANDIDATES, minRelevance }, signal);
       if (signal.aborted) return;
       if (!(await filter.isOn())) return skip();
       if (items.length === 0) return;
@@ -76,7 +95,7 @@ export const createNewsDelivery =
       return;
     }
     store.markSent(batch.id, now());
-    log.info("news.delivered", { batch: batch.id, items: batch.items.length });
+    log.info("news.delivered", { batch: batch.id, items: batch.items.length, ...(night ? { night } : {}) });
   };
 
 /** Logs a line per item and one for all of them, for metrics and for tuning the filter. */
@@ -138,6 +157,7 @@ const pickNew = async (
   filter: NewsDeliveryOptions["filter"],
   judge: NewsJudge,
   at: Date,
+  candidates: typeof CANDIDATES,
   signal: AbortSignal,
 ): Promise<readonly NewsItem[]> => {
   const started = Date.now();
@@ -146,7 +166,7 @@ const pickNew = async (
   const errors: unknown[] = [];
   let inARow = 0;
   const total = { compared: 0, duplicates: 0, inputTokens: 0, costUsd: 0 };
-  for (const item of store.candidates(at, CANDIDATES)) {
+  for (const item of store.candidates(at, candidates)) {
     if (picked.length === MAX_ITEMS || inARow === MAX_FAILURES || signal.aborted || !(await filter.isOn())) break;
     const earlier = [...picked.map(({ title }) => title), ...sent];
     if (earlier.length === 0) {

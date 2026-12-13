@@ -398,6 +398,140 @@ it("goes on when failures are scattered, and does not call the model down", asyn
   expect(logged("news.filter_failed")).toEqual([expect.objectContaining({ failures: 10, down: false })]);
 });
 
+it("judges at night and sends nothing but the most relevant, then what passed after eight", async () => {
+  now = new Date("2026-12-13T22:00:00Z"); // 00:00 in Helsinki
+  add("Big one");
+  add("Small one");
+  await deliver();
+  expect(asked.map(({ state }) => state.title).toSorted()).toEqual(["Big one", "Small one"]);
+  expect(events).toEqual([]);
+  expect(logged("news.quiet")).toEqual([expect.objectContaining({ level: "info", minRelevance: 0.95 })]);
+  expect(store.unsentBatch()).toBeUndefined();
+
+  later(30); // 00:30
+  add("Big two");
+  await deliver();
+  expect(events).toEqual([]);
+
+  later(30); // 01:00
+  add("Big three");
+  await deliver();
+  expect(events).toEqual([]);
+
+  later(6 * 60 + 50); // 07:50, still night
+  await deliver();
+  expect(events).toEqual([]);
+
+  later(10); // 08:00, when the morning is on
+  await deliver();
+  expect(titles(events[0])?.toSorted()).toEqual(["Big one", "Big three", "Big two"]);
+});
+
+it("sends what is at the top of the scale in the night, and keeps the rest for the morning", async () => {
+  answer = (title) => noul(title === "Big urgent" ? 0.95 : title === "Big almost" ? 0.94 : 0.8);
+  now = new Date("2026-12-13T22:00:00Z"); // 00:00
+  add("Big urgent");
+  add("Big almost");
+  add("Small one");
+  await deliver();
+  expect(events.map(titles)).toEqual([["Big urgent"]]);
+  // Sent, so the morning does not send it again.
+  later(10);
+  await deliver();
+  expect(events).toHaveLength(1);
+
+  later(8 * 60 - 10); // 08:00
+  await deliver();
+  expect(titles(events[1])?.toSorted()).toEqual(["Big almost", "Small one"]);
+});
+
+it("takes no more of the night's urgent news than the hour holds, and sends the rest later", async () => {
+  answer = () => noul(0.99);
+  now = new Date("2026-12-13T21:50:00Z"); // 23:50, when the hour is still free
+  for (let i = 0; i < 5; i += 1) {
+    add(`Big ${i}`);
+    await deliver();
+    later(10);
+  }
+  // Three events an hour at most, as in the day: the fourth and fifth waited.
+  expect(events).toHaveLength(3);
+  expect(events.flatMap((event) => titles(event) ?? [])).toHaveLength(3);
+
+  later(8 * 60); // 08:00
+  await deliver();
+  expect(titles(events[3])?.toSorted()).toEqual(["Big 3", "Big 4"]);
+});
+
+it("sends an urgent item once, whichever source has it", async () => {
+  sameStory = (title, earlier) => title.includes("ceasefire") && earlier.includes("ceasefire");
+  answer = () => noul(0.99);
+  now = new Date("2026-12-13T22:00:00Z"); // 00:00
+  add("Big ceasefire at BBC", { source: "BBC" });
+  await deliver();
+  later(10);
+  add("Big ceasefire at Yle", { source: "Yle" });
+  await deliver();
+  expect(events.map(titles)).toEqual([["Big ceasefire at BBC"]]);
+  expect(logged("news.compared")).toEqual([
+    expect.objectContaining({ title: "Big ceasefire at Yle", duplicate: true }),
+  ]);
+});
+
+it("sends a night's backlog on, a batch at a time and under the hourly limit", async () => {
+  now = new Date("2026-12-13T22:00:00Z"); // 00:00
+  answer = () => noul(0.9);
+  // More than the reads after the window judge, so the rest is still waiting when the morning comes.
+  for (let i = 1; i <= 1_000; i += 1) add(`Big ${i}`, { source: `Source ${i}` });
+  later(8 * 60 - 10); // 07:50, still night
+  await deliver();
+  expect(events).toEqual([]);
+  later(10); // 08:00
+  await deliver();
+  later(10);
+  await deliver();
+  later(10);
+  await deliver();
+  // A night's backlog is not one message, and three is all an hour holds.
+  expect(events.map((event) => titles(event)?.length)).toEqual([20, 20, 20]);
+
+  // The rest waits for the next hour, as it would at any other time of day.
+  later(10);
+  await deliver();
+  expect(events).toHaveLength(3);
+  later(30);
+  await deliver();
+  expect(events).toHaveLength(4);
+  expect(logged("news.delivered")).toHaveLength(4);
+}, 20_000);
+
+it("sends the batch that went unsent before the night too, ahead of what is urgent", async () => {
+  now = new Date("2026-12-13T21:40:00Z"); // 23:40, so that the failed batch is before the night
+  agentUp = false;
+  for (let i = 1; i <= 2; i += 1) add(`Big first ${i}`, { source: `First ${i}` });
+  await deliver();
+  agentUp = true;
+  later(20); // 00:00
+  answer = (title) => noul(title === "Big urgent" ? 0.99 : 0.9);
+  add("Big urgent");
+  await deliver();
+  // What failed is not urgent by its score, but it had already been taken to be sent.
+  expect(events.map(titles)).toEqual([["Big first 1", "Big first 2"]]);
+
+  later(10);
+  await deliver();
+  expect(titles(events[1])).toEqual(["Big urgent"]);
+});
+
+it("gives up on what the morning would find too old to be news, as at any other hour", async () => {
+  now = new Date("2026-12-13T21:00:00Z"); // 23:00
+  add("Big one");
+  later(6 * 60); // 05:00
+  add("Big stale", { publishedAt: "2026-12-01T00:00:00.000Z" });
+  later(3 * 60); // 08:00
+  await deliver();
+  expect(titles(events[0])).toEqual(["Big one"]);
+});
+
 it("drops an item the model refuses to judge, instead of asking again", async () => {
   add("Refused");
   answer = () => ({
