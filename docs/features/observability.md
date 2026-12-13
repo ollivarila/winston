@@ -42,7 +42,8 @@ on a dashboard. Without it, work done while nobody watches cannot be checked.
 
 - The size of each of his databases is a Prometheus metric,
   `winston_database_size_bytes`, including what is written but not yet merged
-  into the main file. The dashboard shows it over time.
+  into the main file. The dashboard shows it over time. A restart merges it, so
+  the size can drop by a few megabytes without anything being lost.
 - Metrics are served at `/metrics` when `METRICS_HOST` and `METRICS_PORT` are
   set, and off without them.
 
