@@ -65,8 +65,8 @@ groups:
     rules:
       - alert: Winston cost
         expr: |
-          sum(sum_over_time({syslog_identifier="winston"} |= `"event":"model.response"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 1
+          sum(sum_over_time({syslog_identifier="winston"} |= `"event":"model.response"` | json costUsd | unwrap costUsd | __error__="" [24h])) > 5
         labels:
           notify: owner
         annotations:
-          summary: "Winston cost over $1 in the last 24 hours"
+          summary: "Winston cost over $5 in the last 24 hours"
