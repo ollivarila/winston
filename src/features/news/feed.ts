@@ -24,7 +24,7 @@ export const parseFeed = (xml: string): readonly FeedEntry[] => {
 };
 
 /** Query parameters that only say where a click came from, so they do not make a new item. */
-const TRACKING = /^(utm_.*|ref|ref_src|origin|fbclid|gclid|mc_cid|mc_eid|ocid|at_medium|at_campaign)$/;
+const TRACKING = /^(utm_.*|ref|ref_src|origin|fbclid|gclid|mc_cid|mc_eid|ocid|syn-.*|at_medium|at_campaign)$/;
 
 /** Identifies an item across feeds: no fragment, no tracking parameters, no host case, no trailing slash. */
 export const normalizeUrl = (raw: string): string => {

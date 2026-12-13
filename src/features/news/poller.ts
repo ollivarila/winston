@@ -44,6 +44,22 @@ const NVD_DETAIL = "https://nvd.nist.gov/vuln/detail/";
 const NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 
 /**
+ * What companies listed in Helsinki disclosed, newest first. The site has no feed, this is the API behind it. A
+ * hundred is several days of them, so a reader that was down for a weekend misses none.
+ */
+const NASDAQ_HELSINKI = `https://api.news.eu.nasdaq.com/news/query.action?${new URLSearchParams({
+  type: "json",
+  globalGroup: "exchangeNotice",
+  globalName: "NordicMainMarkets",
+  market: "Main Market, Helsinki",
+  timeZone: "UTC",
+  dateMask: "yyyy-MM-dd HH:mm:ss",
+  dir: "DESC",
+  start: "0",
+  limit: "100",
+})}`;
+
+/**
  * The sources polled, grouped by kind. Every one answered while this was built. Left out: Reuters and AP, which answer
  * 401 or 403 without a subscription; the Wall Street Journal, whose feed stopped in January 2025; GitHub trending,
  * which has no feed and would have to be scraped; Statistics Finland, whose site no longer links a feed at all; and the
@@ -136,20 +152,43 @@ export const FEEDS = [
     parser: "rss",
     kind: "lab",
   },
-  // The economy: what the central banks say, and what is made of it.
+  // Money: markets, what listed companies have to disclose, and the central banks.
   {
-    url: "https://www.federalreserve.gov/feeds/press_all.xml",
-    name: "Federal Reserve",
+    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+    name: "CNBC Finance",
     parser: "rss",
-    kind: "news",
+    kind: "market",
   },
-  { url: "https://www.ecb.europa.eu/rss/press.html", name: "ECB", parser: "rss", kind: "news" },
+  {
+    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+    name: "CNBC Economy",
+    parser: "rss",
+    kind: "market",
+  },
+  {
+    url: "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+    name: "MarketWatch",
+    parser: "rss",
+    kind: "market",
+  },
+  { url: "https://www.ft.com/markets?format=rss", name: "FT Markets", parser: "rss", kind: "market" },
+  { url: "https://feeds.bloomberg.com/markets/news.rss", name: "Bloomberg Markets", parser: "rss", kind: "market" },
   {
     url: "https://www.economist.com/finance-and-economics/rss.xml",
     name: "Economist Finance",
     parser: "rss",
-    kind: "news",
+    kind: "market",
   },
+  { url: NASDAQ_HELSINKI, name: "Nasdaq Helsinki", parser: "nasdaq", kind: "market" },
+  {
+    url: "https://www.sttinfo.fi/rss/releases/latest?publisherId=1865",
+    name: "Suomen Pankki",
+    parser: "rss",
+    kind: "market",
+  },
+  { url: "https://www.bofbulletin.fi/rss/articles/", name: "Bank of Finland Bulletin", parser: "rss", kind: "market" },
+  { url: "https://www.federalreserve.gov/feeds/press_all.xml", name: "Federal Reserve", parser: "rss", kind: "market" },
+  { url: "https://www.ecb.europa.eu/rss/press.html", name: "ECB", parser: "rss", kind: "market" },
 ] as const satisfies readonly NewsFeed[];
 
 export type NewsPollOptions = {
@@ -328,6 +367,7 @@ const read = async (
   if (feed.parser === "nvd") return readNvd(since, at, fetch);
   const body = await get(feed.url, fetch);
   if (feed.parser === "kev") return kevEntries(body, since);
+  if (feed.parser === "nasdaq") return nasdaqEntries(body);
   // A feed ordered newest first, as all of these are, keeps its newest ones and drops the archive.
   return parseFeed(body).slice(0, MAX_ENTRIES);
 };
@@ -397,6 +437,37 @@ const kevEntries = (body: string, since: Date | undefined): readonly FeedEntry[]
     exploitedAt: vulnerability.dateAdded ?? undefined,
   }));
 };
+
+/**
+ * The disclosures as entries. Most companies file the same one in Finnish and in English, as two notices at the same
+ * moment: the English one is kept, and the Finnish one only when it is all there is.
+ */
+const nasdaqEntries = (body: string): readonly FeedEntry[] => {
+  const { results } = JSON.parse(body) as { results?: { item?: readonly Record<string, unknown>[] } };
+  if (!Array.isArray(results?.item)) throw new Error("Not a list of Nasdaq notices");
+  const notices = results.item as readonly Record<string, unknown>[];
+  const inEnglish = new Set(notices.filter(({ language }) => language === "en").map(moment));
+  // The list is cut off somewhere, possibly between the two versions of a notice. So at its oldest moment a Finnish one
+  // may only seem to be alone; it was stored long ago if it really is.
+  const oldest = notices.at(-1)?.published;
+  return notices.flatMap((notice) => {
+    const { headline, messageUrl, company, cnsCategory, published, language } = notice;
+    if (typeof headline !== "string" || typeof messageUrl !== "string") return [];
+    if (language !== "en" && (published === oldest || inEnglish.has(moment(notice)))) return [];
+    return [
+      {
+        title: headline,
+        link: messageUrl,
+        summary: [company, cnsCategory].filter((part) => typeof part === "string").join(": ") || null,
+        // Asked for in UTC, and written without saying so.
+        publishedAt: typeof published === "string" ? utcIso(published.replace(" ", "T")) : null,
+      },
+    ];
+  });
+};
+
+/** What the language versions of one notice have in common. */
+const moment = ({ company, published }: Record<string, unknown>): string => `${String(company)} ${String(published)}`;
 
 /** The CVE API's path for what changed since the last read, or the last hour if it has never been read. */
 const nvdUrl = (since: Date | undefined, at: Date, startIndex = 0): string => {

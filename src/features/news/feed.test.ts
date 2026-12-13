@@ -111,6 +111,8 @@ it("normalises what only differs in how a click got there", () => {
     "https://example.org/a#comments",
     "https://example.org/a?utm_source=rss",
     "https://example.org/a?origin=rss",
+    // The Financial Times marks its feed links this way.
+    "https://example.org/a?syn-25a6b1a6=1",
   ];
   expect(same.map(normalizeUrl)).toEqual(Array.from({ length: same.length }, () => "https://example.org/a"));
   expect(normalizeUrl("https://example.org/a?id=1&utm_medium=feed")).toBe("https://example.org/a?id=1");

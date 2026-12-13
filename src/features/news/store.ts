@@ -27,14 +27,14 @@ export type InsertResult = {
   readonly changed: boolean;
 };
 
-/** What a source is: general news, a paper, an exploited vulnerability, or a lab's own announcements. */
-export type NewsKind = "news" | "paper" | "vuln" | "lab";
+/** What a source is: general news, a paper, an exploited vulnerability, a lab's own announcements, or money and markets. */
+export type NewsKind = "news" | "paper" | "vuln" | "lab" | "market";
 
 export type NewsFeed = {
   readonly url: string;
   readonly name: string;
-  /** How it is read: RSS or Atom, the Hacker News API, the CISA KEV catalogue, or the CVE API. */
-  readonly parser: "rss" | "hn" | "kev" | "nvd";
+  /** How it is read: RSS or Atom, the Hacker News API, the CISA KEV catalogue, the CVE API, or Nasdaq's notices. */
+  readonly parser: "rss" | "hn" | "kev" | "nvd" | "nasdaq";
   readonly kind: NewsKind;
 };
 

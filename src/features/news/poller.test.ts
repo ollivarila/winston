@@ -20,10 +20,25 @@ const serve =
       return Response.json({ dateReleased: "2026-12-13T00:00:00Z", vulnerabilities: [] });
     }
     if (url.includes("cves/2.0")) return Response.json({ vulnerabilities: [] });
+    if (url.includes("nasdaq.com")) return notices();
     return rss();
   };
 
 const rss = (...items: string[]) => new Response(`<rss><channel>${items.join("")}</channel></rss>`);
+
+/** Nasdaq's answer: what companies disclosed, newest first. */
+const notices = (...list: Record<string, unknown>[]) => Response.json({ results: { item: list } });
+
+const notice = (id: string, company: string, language: string, published: string) => ({
+  headline: `${company} ${language}`,
+  messageUrl: `https://view.example.org/view?id=${id}&lang=${language}`,
+  company,
+  cnsCategory: "Inside information",
+  language,
+  published,
+});
+
+const nasdaq = FEEDS.find(({ parser }) => parser === "nasdaq")?.url ?? "";
 
 const kev = FEEDS.find(({ parser }) => parser === "kev")?.url ?? "";
 
@@ -414,5 +429,51 @@ it("reads a CVE time with no zone as UTC, whatever zone the host is in", async (
 
   // 11:17 UTC, not 11:17 in whatever zone the test runs in.
   expect(stored[0]?.publishedAt).toBe("2026-12-13T11:17:41.350Z");
+  vi.restoreAllMocks();
+});
+
+it("stores what a listed company disclosed once, in English when there is a choice", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const poller = startNewsPoller(store, {
+    fetch: serve({
+      [nasdaq]: () =>
+        notices(
+          notice("1", "Both Oyj", "fi", "2026-12-11 17:00:00"),
+          notice("2", "Both Oyj", "en", "2026-12-11 17:00:00"),
+          notice("3", "Finnish Oyj", "fi", "2026-12-11 17:00:00"),
+          // The same company again, this time only in Finnish.
+          notice("4", "Both Oyj", "fi", "2026-12-11 09:30:00"),
+          // Where the list ends: its English version may be the next one, so it cannot be told to be alone.
+          notice("5", "Cut Off Oyj", "fi", "2026-12-07 17:00:00"),
+        ),
+    }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    pollOnStart: false,
+  });
+  const stored = await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(stored.map(({ title, summary, publishedAt }) => ({ title, summary, publishedAt }))).toEqual([
+    { title: "Both Oyj en", summary: "Both Oyj: Inside information", publishedAt: "2026-12-11T17:00:00.000Z" },
+    { title: "Finnish Oyj fi", summary: "Finnish Oyj: Inside information", publishedAt: "2026-12-11T17:00:00.000Z" },
+    { title: "Both Oyj fi", summary: "Both Oyj: Inside information", publishedAt: "2026-12-11T09:30:00.000Z" },
+  ]);
+  vi.restoreAllMocks();
+});
+
+it("counts Nasdaq as failed when it answers with something else than notices", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [nasdaq]: () => Response.json({ error: "changed" }) }),
+    pollOnStart: false,
+  });
+  await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(failures().map(({ feed }) => feed)).toEqual(["Nasdaq Helsinki"]);
   vi.restoreAllMocks();
 });

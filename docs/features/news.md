@@ -6,9 +6,10 @@
 ## Overview
 
 Winston reads the news for himself: what happened in the world and in Finland,
-what is new to read, what is being exploited, and what the AI labs and central
-banks put out. He keeps all of it in his own store. Nothing goes to him yet:
-this is the collecting half, and the delivering half comes later.
+what is new to read, what is being exploited, what moves the markets, and what
+the AI labs and central banks put out. He keeps all of it in his own store.
+Nothing goes to him yet: this is the collecting half, and the delivering half
+comes later.
 
 Collecting is cheap, so the breadth comes for free. What is not free is knowing
 that it still works, which is why every read reports what it did and every feed
@@ -41,8 +42,11 @@ records when it last answered.
   Willison; Lobsters; LWN; Ars Technica; the Cloudflare and GitHub blogs; arXiv
   cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities and the NVD's
   changed CVEs, BleepingComputer, The Record, Krebs on Security and oss-security
-  (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); the
-  Federal Reserve and the ECB; the Economist's finance section.
+  (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); CNBC
+  Finance and Economy, MarketWatch, FT Markets, Bloomberg Markets, the
+  Economist's finance section, what companies listed on Nasdaq Helsinki
+  disclose, and the press releases of the Bank of Finland, its Bulletin, the
+  Federal Reserve and the ECB (markets).
 - A source is read every 10 minutes. All of them in a cycle take seconds. The
   first read of a process waits a few seconds, so nothing is fetched while the
   service is still starting.
@@ -117,9 +121,14 @@ records when it last answered.
   cannot be read is reported as such, not as an error to the model.
 - **A source that is taken off the list** — it leaves `news_status` a week
   later. What it gave is kept.
+- **A disclosure in two languages** — companies in Helsinki file most of them in
+  Finnish and English at the same moment. The English one is kept, and the
+  Finnish one when there is no other.
+- **Articles behind a paywall** — the FT, Bloomberg and others give a headline and
+  a line or two. That is what is kept.
 
 ## Non-goals
 
 Sending anything to the agent, an interest filter, a search or summary of what
-was read, a limit on how much is kept, and stock or market news, which is its
-own feature when it comes.
+was read, a limit on how much is kept, and share prices or a portfolio: markets
+are read about, not followed.
