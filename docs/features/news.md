@@ -29,6 +29,8 @@ records when it last answered.
 
 **US-1**
 
+- The service asks for `WINSTON_DATA_DIR` before it opens anything, so it fails
+  at once without it rather than starting into an empty state.
 - The sources read are these, all of them news unless said otherwise:
   Hacker News front page; Yle News and Yle Uutiset; BBC World; Guardian World;
   NPR World; DW World; France 24; Al Jazeera; Helsingin Sanomat; Iltalehti;
@@ -37,7 +39,9 @@ records when it last answered.
   BleepingComputer, The Record, Krebs on Security and oss-security
   (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); the
   Federal Reserve and the ECB.
-- A source is read every 10 minutes. All of them in a cycle take seconds.
+- A source is read every 10 minutes. All of them in a cycle take seconds. The
+  first read of a process waits a few seconds, so nothing is fetched while the
+  service is still starting.
 - An item is stored once, however many times it is listed again. It is the same
   item if the address is the same bar what only says where a click came from.
 - Reuters, AP and GitHub trending are not read: the first two answer 401 or 403
@@ -76,12 +80,16 @@ records when it last answered.
 - **A source that is down** — logged, skipped, and its items are picked up in a
   later cycle if they are still listed then.
 - **A source that lists everything it has** — the two vulnerability catalogues
-  do. Only what was added since the last read is new; the first read takes
-  nothing, so a fresh install does not store years of old CVEs.
+  do. Only what was added since the last read is new. A first read takes the
+  newest few rather than the whole history, so a fresh install stores days of
+  CVEs rather than years.
+- **A catalogue that does not change for a day** — CISA often adds nothing.
+  The read compares against the newest entry stored, not against when it last
+  looked, so a quiet day cannot hide the next addition.
 - **The same story from two sources** — kept twice, once per source: the store
   deduplicates the address, not the event.
-- **A restart** — the first cycle runs at once, and items already stored are
-  duplicates rather than news.
+- **A restart** — the first cycle runs a few seconds after start, and items
+  already stored are duplicates rather than news.
 - **Slow source** — four sources are read at a time, and each read gives up
   after 10 seconds, so one slow host cannot stall the cycle.
 - **Time** — everything is stored in UTC time; what a source says it was

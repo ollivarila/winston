@@ -12,6 +12,9 @@ const MAX_ENTRIES = 50;
 /** CVEs read per poll, newest first. NVD gives about 3500 modifications a day, so a page is all this can use. */
 const NVD_PER_PAGE = 200;
 
+/** What a first read of the catalogue takes: the newest additions, not the whole history. */
+const KEV_FIRST_READ = 10;
+
 /** How far back the first read of the CVE feed looks, since it has no earlier read to start from. */
 const NVD_FIRST_WINDOW_MS = 3_600_000;
 
@@ -23,6 +26,9 @@ const CONCURRENCY = 4;
 
 /** How often the feeds are read: often enough to be current, rarely enough to be polite. */
 const DEFAULT_EVERY_MS = 10 * 60_000;
+
+/** How long the first read waits after start: the process is up and logging by then, and nothing is fetched before. */
+const START_DELAY_MS = 5_000;
 
 /** The NVD page of a CVE, which is where a KEV entry leads as a story leads to its article. */
 const NVD_DETAIL = "https://nvd.nist.gov/vuln/detail/";
@@ -105,8 +111,10 @@ export type NewsPollOptions = {
   readonly everyMs?: number;
   /** Feeds read at the same time. */
   readonly concurrency?: number;
-  /** False to leave the first read to the caller; it happens at once otherwise, since a restart is why it starts. */
+  /** False to leave the first read to the caller. Otherwise it happens after `startDelayMs`, not at once. */
   readonly pollOnStart?: boolean;
+  /** The wait before the first read, so a unit that is still coming up does no network work. */
+  readonly startDelayMs?: number;
 };
 
 export type NewsPoller = AsyncDisposable & {
@@ -115,8 +123,8 @@ export type NewsPoller = AsyncDisposable & {
 };
 
 /**
- * Reads the feeds in `FEEDS` every `everyMs` and stores what is new. Reads once as it starts, since a restart is the
- * usual reason for a new process.
+ * Reads the feeds in `FEEDS` every `everyMs` and stores what is new. Reads once shortly after it starts, since a
+ * restart is the usual reason for a new process, but not before the process that started it has finished starting.
  */
 export const startNewsPoller = (
   store: NewsStore,
@@ -126,12 +134,13 @@ export const startNewsPoller = (
     everyMs = DEFAULT_EVERY_MS,
     concurrency = CONCURRENCY,
     pollOnStart = true,
+    startDelayMs = START_DELAY_MS,
   }: NewsPollOptions = {},
 ): NewsPoller => {
   const stopped = new AbortController();
   const poll = () => pollOnce(store, FEEDS, fetch, now(), concurrency);
   const run = async (): Promise<void> => {
-    let wait = pollOnStart ? 0 : everyMs;
+    let wait = pollOnStart ? startDelayMs : everyMs;
     while (!stopped.signal.aborted) {
       // Rejects only when stopped, and disposing must not read the feeds one last time.
       await sleep(wait, stopped.signal).catch(() => {});
@@ -198,8 +207,14 @@ const pollOnce = async (
     let entries: readonly FeedEntry[] = [];
     try {
       store.upsertFeed(feed);
-      // Only the feeds that list everything they have need to know how far they got last time.
-      const since = feed.parser === "kev" || feed.parser === "nvd" ? store.lastSeen(feed.name) : undefined;
+      // Only the feeds that list everything they have need to know how far they got last time: a catalogue from the
+      // newest item stored, the CVE API from when it last answered.
+      const since =
+        feed.parser === "kev"
+          ? store.latestPublished(feed.name)
+          : feed.parser === "nvd"
+            ? store.lastSeen(feed.name)
+            : undefined;
       entries = await read(feed, fetch, since, at);
       for (const entry of entries) {
         const item = toItem(feed, entry, at);
@@ -303,21 +318,23 @@ const hnEntry = (item: unknown): FeedEntry | undefined => {
 };
 
 /**
- * The CVEs the catalogue got since it was last read. The whole catalogue is the source, but only what is new is news,
- * so the first read stores nothing rather than the 1800 entries it already had: it starts from the release date of the
- * catalogue it first answers with, which the last read passed in as `since`.
+ * The CVEs the catalogue got since it was last read. The whole catalogue is the source, but only what is new is news:
+ * a first read takes the newest few rather than the 1800 entries it already had, and every read after it takes what
+ * was added after `since`. Anchoring on the newest `dateAdded` stored, rather than on when the last read happened,
+ * means a day the catalogue does not change (it often does not) cannot hide the next one.
  */
 const kevEntries = (body: string, since: Date | undefined): readonly FeedEntry[] => {
-  const { dateReleased } = JSON.parse(body) as { dateReleased?: unknown };
-  const from = since?.toISOString() ?? iso(dateReleased) ?? new Date().toISOString();
-  return kevCatalogue(body)
-    .filter((vulnerability) => vulnerability.dateAdded !== null && vulnerability.dateAdded >= from)
-    .map((vulnerability) => ({
-      title: `${vulnerability.cveID}: ${vulnerability.title}`,
-      link: `${NVD_DETAIL}${vulnerability.cveID}`,
-      summary: vulnerability.summary,
-      publishedAt: vulnerability.dateAdded,
-    }));
+  const added = kevCatalogue(body)
+    .filter((vulnerability) => vulnerability.dateAdded !== null)
+    // Newest first, so a first read is the recent end of the catalogue.
+    .toSorted((a, b) => (b.dateAdded ?? "").localeCompare(a.dateAdded ?? ""))
+    .filter((vulnerability) => since === undefined || (vulnerability.dateAdded ?? "") >= since.toISOString());
+  return (since === undefined ? added.slice(0, KEV_FIRST_READ) : added).map((vulnerability) => ({
+    title: `${vulnerability.cveID}: ${vulnerability.title}`,
+    link: `${NVD_DETAIL}${vulnerability.cveID}`,
+    summary: vulnerability.summary,
+    publishedAt: vulnerability.dateAdded,
+  }));
 };
 
 /** The CVE API's own path for what changed since the last read, or the last hour if it has never been read. */

@@ -25,6 +25,23 @@ const serve =
 
 const rss = (...items: string[]) => new Response(`<rss><channel>${items.join("")}</channel></rss>`);
 
+const kev = FEEDS.find(({ parser }) => parser === "kev")?.url ?? "";
+
+/** A catalogue the way CISA writes one: every entry it has ever had, newest addition last. */
+const catalogue = (...added: string[]) =>
+  Response.json({
+    dateReleased: "2026-12-13T00:00:00Z",
+    count: added.length,
+    vulnerabilities: added.map((dateAdded, i) => ({
+      cveID: `CVE-2026-${1000 + i}`,
+      vendorProject: "Vendor",
+      product: "Product",
+      vulnerabilityName: `Flaw ${i}`,
+      shortDescription: `Description ${i}`,
+      dateAdded,
+    })),
+  });
+
 const item = (id: number) => `<item><title>Story ${id}</title><link>https://example.org/${id}</link></item>`;
 
 const quiet = () => {
@@ -174,5 +191,86 @@ it("reads a few feeds at a time, so one slow host does not hold up the cycle", a
   store.close();
 
   expect(most).toBe(2);
+  vi.restoreAllMocks();
+});
+
+it("takes the newest additions from the catalogue on its first read, not its whole history", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  const days = ["2024-01-01", "2025-06-01", "2026-12-10", "2026-12-11", "2026-12-12"];
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [kev]: () => catalogue(...days) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  const stored = await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  // Ten at most, and the newest of them: a catalogue of 1800 entries is not a day's news.
+  expect(new Set(stored.map(({ publishedAt }) => publishedAt))).toEqual(
+    new Set([
+      "2026-12-12T00:00:00.000Z",
+      "2026-12-11T00:00:00.000Z",
+      "2026-12-10T00:00:00.000Z",
+      "2025-06-01T00:00:00.000Z",
+      "2024-01-01T00:00:00.000Z",
+    ]),
+  );
+  expect(empties().map(({ feed }) => feed)).not.toContain("CISA KEV");
+  vi.restoreAllMocks();
+});
+
+it("asks only for what was added after the newest entry it has, so a quiet day cannot hide the next one", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  let entries = ["2026-12-12"];
+  const poller = startNewsPoller(store, {
+    fetch: serve({ [kev]: () => catalogue(...entries) }),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    pollOnStart: false,
+  });
+  await poller.poll();
+
+  // The next day: the catalogue has not changed since, so nothing is new, and it must still be read properly.
+  entries = ["2026-12-12"];
+  expect(await poller.poll()).toEqual([]);
+
+  // A new addition is picked up, and only it.
+  entries = ["2026-12-12", "2026-12-13"];
+  const fresh = await poller.poll();
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(fresh.map((stored) => [stored.url, stored.publishedAt])).toEqual([
+    ["https://nvd.nist.gov/vuln/detail/CVE-2026-1001", "2026-12-13T00:00:00.000Z"],
+  ]);
+  vi.restoreAllMocks();
+});
+
+it("waits before its first read, so a unit that is still starting does no network work", async () => {
+  quiet();
+  const store = openNewsStore(":memory:");
+  let fetched = 0;
+  const counts = async () => {
+    fetched += 1;
+    return rss(item(1));
+  };
+  const poller = startNewsPoller(store, {
+    fetch: serve(Object.fromEntries(FEEDS.map(({ url }) => [url, counts]))),
+    now: () => new Date("2026-12-13T10:00:00Z"),
+    everyMs: 3_600_000,
+    startDelayMs: 1_000,
+  });
+  await new Promise((done) => setTimeout(done, 150));
+  expect(fetched).toBe(0);
+
+  await new Promise((done) => setTimeout(done, 1_100));
+  await poller[Symbol.asyncDispose]();
+  store.close();
+
+  expect(fetched).toBeGreaterThan(0);
   vi.restoreAllMocks();
 });

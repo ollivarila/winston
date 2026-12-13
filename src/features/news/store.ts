@@ -57,8 +57,10 @@ export type NewsStore = Disposable & {
   listRecent(since: Date): readonly NewsItem[];
   /** Stored at or after `since` from `source`; newest first. For delivery, so only what arrived after the last poll. */
   unseenBy(source: string, since: Date): readonly NewsItem[];
-  /** When something from `source` was last stored, or undefined if never: how far a source that lists everything it has been read. */
+  /** When something from `source` was last stored, or undefined if never: when a source that lists everything it has was last read. */
   lastSeen(source: string): Date | undefined;
+  /** The newest `published_at` stored from `source`, or undefined if none: how far a catalogue that lists everything was read. */
+  latestPublished(source: string): Date | undefined;
   /** Drops items older than the retention window; returns how many. */
   prune(now: Date): number;
   close(): void;
@@ -117,6 +119,7 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   const listRecent = db.prepare(`${ITEM} WHERE seen_at >= ? ORDER BY seen_at DESC`);
   const unseenBy = db.prepare(`${ITEM} WHERE source = ? AND seen_at >= ? ORDER BY seen_at DESC`);
   const lastSeen = db.prepare("SELECT MAX(seen_at) AS seen_at FROM item WHERE source = ?");
+  const latestPublished = db.prepare("SELECT MAX(published_at) AS published_at FROM item WHERE source = ?");
   const prune = db.prepare("DELETE FROM item WHERE seen_at < ?");
 
   const store: NewsStore = {
@@ -145,6 +148,10 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
     lastSeen: (source) => {
       const { seen_at: seenAt } = (lastSeen.get(source) ?? {}) as { seen_at?: string | null };
       return seenAt ? new Date(seenAt) : undefined;
+    },
+    latestPublished: (source) => {
+      const { published_at: publishedAt } = (latestPublished.get(source) ?? {}) as { published_at?: string | null };
+      return publishedAt ? new Date(publishedAt) : undefined;
     },
     prune: (at) => Number(prune.run(cutoff(at)).changes),
     close: () => db.close(),
