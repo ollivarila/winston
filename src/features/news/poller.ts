@@ -154,18 +154,9 @@ export const FEEDS = [
     kind: "lab",
   },
   // Money: markets, what listed companies have to disclose, and the central banks.
-  {
-    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
-    name: "CNBC Finance",
-    parser: "rss",
-    kind: "market",
-  },
-  {
-    url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
-    name: "CNBC Economy",
-    parser: "rss",
-    kind: "market",
-  },
+  // CNBC's feed URLs answered 200 with an empty body from 2026-12-14; its device/rss.html URLs answer 403 to anything
+  // without a browser. Dropped rather than kept failing: the economy and finance news still arrives through WSJ,
+  // Bloomberg, FT, the Economist and the central banks.
   {
     url: "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
     name: "WSJ Markets",
