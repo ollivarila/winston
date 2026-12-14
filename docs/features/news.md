@@ -100,7 +100,7 @@ records when it last answered.
 **US-4**
 
 - After every read, each new item is judged by the filter: how relevant it is,
-  from 0 to 1. From 0.7 on it is sent to him.
+  from 0 to 1. From 0.9 on it is sent to him: only what is clearly relevant, not what merely could be.
 - What passed goes to him right after the read, as one event: at most 20 items, the
   most relevant first, and at most 5 from one source. Nothing passed, no event.
 - He gets at most 3 events in any hour. What has to wait can go in later events
