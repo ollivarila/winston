@@ -6,7 +6,7 @@ import { pool } from "./pool.ts";
 import type { NewsBatch, NewsItem, NewsStore } from "./store.ts";
 
 /** How relevant an item must be to be sent. Every item's relevance is logged, so this can be tuned on real ones. */
-export const MIN_RELEVANCE = 0.7;
+export const MIN_RELEVANCE = 0.9;
 
 /** Items judged after one read. A busy day's arXiv is more than this; the rest waits for the next read. */
 const MAX_JUDGED = 500;

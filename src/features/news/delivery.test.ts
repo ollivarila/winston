@@ -64,7 +64,7 @@ beforeEach(async () => {
   events = [];
   agentUp = true;
   beforeAnswer = async () => {};
-  answer = (title) => noul(title.startsWith("Big") ? 0.9 : 0.1);
+  answer = (title) => noul(title.startsWith("Big") ? 0.95 : 0.1);
 
   const server = createServer((req, res) => {
     void (async () => {
@@ -145,7 +145,7 @@ it("sends what passes the filter as one event, and each item once", async () => 
 
 it("sends a story once, whichever sources have it, and not again later", async () => {
   sameStory = (title, earlier) => title.includes("ceasefire") && earlier.includes("ceasefire");
-  answer = (title) => noul(title === 'Big "ceasefire" deal' ? 0.95 : 0.8);
+  answer = (title) => noul(title === 'Big "ceasefire" deal' ? 0.99 : 0.95);
   add("Big ceasefire at BBC", { source: "BBC" });
   add('Big "ceasefire" deal', { source: "NPR" });
   add("Big earthquake");
@@ -270,7 +270,7 @@ it("logs a verdict per item, and totals with the cost", async () => {
 
   expect(logged("news.judged")).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ source: "Example", title: "Big one", relevance: 0.9, passed: true }),
+      expect.objectContaining({ source: "Example", title: "Big one", relevance: 0.95, passed: true }),
       expect.objectContaining({ source: "Example", title: "Small one", relevance: 0.1, passed: false }),
     ]),
   );
@@ -328,7 +328,7 @@ it("sends at most three events in any hour, and what had to wait in the next one
 });
 
 it("splits a lot of news over several events, most relevant first", async () => {
-  answer = (title) => noul(title === "Big 24" ? 0.99 : 0.8);
+  answer = (title) => noul(title === "Big 24" ? 0.99 : 0.92);
   for (let i = 0; i < 25; i += 1) add(`Big ${i}`, { source: `Source ${i % 5}` });
   await deliver();
   later(60);
@@ -343,7 +343,7 @@ it("does not let a source that floods push the others out", async () => {
   later(1);
   for (let i = 0; i < 600; i += 1) add(`Big spam ${i}`, { source: "Spam" });
   add("Big real", { seenAt: before });
-  answer = (title) => noul(title === "Big real" ? 0.75 : 0.99);
+  answer = (title) => noul(title === "Big real" ? 0.95 : 0.99);
 
   await deliver();
 
