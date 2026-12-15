@@ -36,6 +36,10 @@ Take extreme care with anything that touches stored data (SQLite schemas, migrat
 - The previous release must still be able to open the store, so a rollback works.
 - If a change could lose data, stop and ask first, and agree on a backup before it ships.
 
+## Rate limits
+
+Be very careful with how often we call outside services: going over a limit can lock one for a day. Pace requests, honor `Retry-After` (also across restarts), and keep what was already read instead of reading it again.
+
 ## Code style
 
 - Deep modules: a tiny API that hides a lot. Export only what another module uses, or a test that would be awkward without it. Do not split a module if the parts only make sense together.
