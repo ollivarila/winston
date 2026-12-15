@@ -8,6 +8,7 @@
     "start:discord": "node --env-file-if-exists=.env src/bin/discord-publisher.ts",
     "start:webhook": "node --env-file-if-exists=.env src/bin/webhook-publisher.ts",
     "start:news": "node --env-file-if-exists=.env src/bin/news-publisher.ts",
+    "start:spotify": "node --env-file-if-exists=.env src/bin/spotify-publisher.ts",
     "dev": "node --env-file-if-exists=.env --watch src/bin/agent.ts",
     "typecheck": "tsc",
     "lint": "oxlint",
@@ -15,7 +16,8 @@
     "format:check": "oxfmt --check",
     "test": "vitest run --dir src --passWithNoTests",
     "test:coverage": "vitest run --dir src --coverage --coverage.include='src/**/*.ts'",
-    "sandbox:trust": "node --env-file-if-exists=.env src/bin/sandbox-trust.ts"
+    "sandbox:trust": "node --env-file-if-exists=.env src/bin/sandbox-trust.ts",
+    "spotify:login": "node --env-file-if-exists=.env src/bin/spotify-login.ts"
   },
   "dependencies": {
     "@discordjs/voice": "^0.19.2",

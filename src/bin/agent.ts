@@ -26,6 +26,9 @@ import { memoriesPath, openMemories } from "../features/memory/memories.ts";
 import { createObservabilityExtension, logReport } from "../features/observability/extension.ts";
 import { startMetricsServer } from "../features/observability/metrics.ts";
 import { openToolEnv } from "../features/sandbox/tool-env.ts";
+import { createSpotifyClient } from "../features/spotify/client.ts";
+import { createSpotifyExtension } from "../features/spotify/extension.ts";
+import { openSpotifyWatch, spotifyWatchPath } from "../features/spotify/watch.ts";
 import { SubagentExtension } from "../features/subagent/extension.ts";
 import { TranscriptExtension } from "../features/transcript/extension.ts";
 import { createExa } from "../features/web-search/exa.ts";
@@ -67,13 +70,22 @@ await using winston = await startWinston(
       createNewsExtension(news),
       ...(config.logs ? [createLogsExtension(config.logs)] : []),
     ],
-    // Only the root conversation talks to people, schedules work, starts subagents, has goals and a past to search.
+    // Only the root conversation talks to people, schedules work, starts subagents, has goals and a past to search,
+    // and plays music.
     rootExtensions: [
       createDiscordExtension(discord),
       ...(voiceRoom ? [createVoiceExtension(voiceRoom, speech)] : []),
       createCronExtension(cronJobs),
       createGrafanaExtension(),
       createNewsFilterExtension(openNewsFilter(newsFilterPath(config.dataDir)), news),
+      ...(config.spotify
+        ? [
+            createSpotifyExtension(
+              createSpotifyClient(config.spotify),
+              openSpotifyWatch(spotifyWatchPath(config.dataDir)),
+            ),
+          ]
+        : []),
       SubagentExtension,
       GoalExtension,
       TranscriptExtension,

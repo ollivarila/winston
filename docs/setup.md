@@ -77,6 +77,16 @@ The news reader runs as the `news` publisher unit, `winston-publisher@news`, whi
 
 Its alert rules are new, so import the rules again after the first deploy, as [above](#grafana): until then, a reader that stops is only visible in those logs. The dashboard has new panels too.
 
+## Spotify
+
+Optional. Controlling playback needs Spotify Premium.
+
+1. Create an app at developer.spotify.com with the Web API and the redirect URI `http://127.0.0.1:8888/callback`. Add your account under User Management.
+2. On a machine with a browser, set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` and run `pnpm spotify:login`. Open the link it prints and sign in.
+3. Put the three `SPOTIFY_*` vars in the env file and restart winston and `winston-publisher@spotify`.
+
+The `spotify` publisher unit sends song events while winston has them turned on. A release starts it whether or not Spotify is set up; without the vars it does nothing.
+
 ## Deploy
 
 Secrets of the `production` environment: `DEPLOY_SSH_KEY`, `VPS_HOST`, `VPS_SSH_PORT`, `VPS_SSH_USER`, `HOME_WG_IP`, `HOME_SSH_USER`.
