@@ -27,7 +27,7 @@ const fakeChannel = () => {
     ),
     subscribe: (listener: () => void) => void listeners.push(listener),
   };
-  const post = (id: number, bot = false) => {
+  const post = (id: number, bot = false, message: Partial<ChannelMessage> = {}) => {
     messages.push({
       id: String(id),
       channel_id: "c",
@@ -35,6 +35,7 @@ const fakeChannel = () => {
       content: `message ${id}`,
       author: { id: "u", username: "someone", bot },
       attachments: [],
+      ...message,
     });
     for (const listener of listeners) listener();
   };
@@ -45,8 +46,29 @@ const fakeChannel = () => {
 
 const recorder = () => {
   const ids: string[] = [];
-  return { ids, publish: async (event: WinstonEvent) => void ids.push(event.id) };
+  const events: WinstonEvent[] = [];
+  return {
+    ids,
+    events,
+    publish: async (event: WinstonEvent) => {
+      ids.push(event.id);
+      events.push(event);
+    },
+  };
 };
+
+const voiceNote = (content = "", overrides: Partial<ChannelMessage["attachments"][number]> = {}) => ({
+  content,
+  attachments: [
+    {
+      filename: "voice-message.ogg",
+      url: "https://cdn.example/audio?signed",
+      content_type: "audio/ogg",
+      size: 1000,
+      ...overrides,
+    },
+  ],
+});
 
 it("starts at the newest message and publishes later ones in order, without bots", async () => {
   const { feed, post, started } = fakeChannel();
@@ -82,6 +104,40 @@ it("catches up on everything posted while it was down", async () => {
   // to disk after each message, which takes a slow machine longer than the default second.
   await vi.waitFor(() => expect(ids).toEqual(Array.from({ length: 250 }, (_, i) => String(i + 2))), 15_000);
 }, 20_000);
+
+it("publishes a voice message as what it says, marked as spoken", async () => {
+  const { feed, post, started } = fakeChannel();
+  const transcribe = vi.fn(async (_audio: Buffer, format?: string) => (format === "ogg" ? "Buy milk" : ""));
+  const fetchAudio = vi.fn<typeof fetch>(async () => new Response(Buffer.from("OpusHead")));
+  const { events, publish } = recorder();
+  using _receiver = startDiscordReceiver(feed, { publish }, cursor, { ...fast, speech: { transcribe }, fetchAudio });
+  await started();
+  post(1, false, voiceNote("and eggs"));
+  await vi.waitFor(() => expect(events).toHaveLength(1));
+  expect(events[0]?.data).toMatchObject({ content: "and eggs\n\n[transcribed from voice: Buy milk]", attachments: [] });
+  expect(transcribe).toHaveBeenCalledWith(Buffer.from("OpusHead"), "ogg");
+});
+
+it("says a voice message could not be transcribed, and keeps the attachment of a typed message", async () => {
+  const { feed, post, started } = fakeChannel();
+  const speech = { transcribe: async () => Promise.reject(new Error("402: Insufficient credits")) };
+  const fetchAudio = vi.fn<typeof fetch>(async () => new Response("nope", { status: 404 }));
+  const { events, publish } = recorder();
+  using _receiver = startDiscordReceiver(feed, { publish }, cursor, { ...fast, speech, fetchAudio });
+  await started();
+  post(1, false, voiceNote());
+  post(2, false, {
+    attachments: [
+      { filename: "photo.jpg", content_type: "image/jpeg", size: 10, url: "https://cdn.example/photo?signed" },
+    ],
+  });
+  await vi.waitFor(() => expect(events).toHaveLength(2));
+  expect(events[0]?.data).toMatchObject({ content: "[Voice message: could not be transcribed]", attachments: [] });
+  expect(events[1]?.data).toMatchObject({
+    content: "message 2",
+    attachments: [{ name: "photo.jpg", url: "https://cdn.example/photo?signed", contentType: "image/jpeg", size: 10 }],
+  });
+});
 
 it("retries a message that failed to publish before moving on", async () => {
   const { feed, post, started } = fakeChannel();

@@ -36,6 +36,14 @@ it("transcribes audio sent as a WAV file", async () => {
   expect(wav.subarray(44)).toEqual(pcm);
 });
 
+it("transcribes an audio file in its own container without converting it", async () => {
+  await using server = await startFakeOpenRouter(200, "application/json", JSON.stringify({ text: "Hi" }));
+  const ogg = Buffer.from("OggS and Opus");
+  expect(await server.speech.transcribe(ogg, "ogg")).toBe("Hi");
+  const [request] = server.requests;
+  expect(request?.body.input_audio).toEqual({ data: ogg.toString("base64"), format: "ogg" });
+});
+
 it("synthesizes text to audio", async () => {
   const pcm = Buffer.from([1, 2, 3, 4]);
   await using server = await startFakeOpenRouter(200, "audio/pcm;rate=24000;channels=1", pcm);

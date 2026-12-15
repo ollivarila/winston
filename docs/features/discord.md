@@ -23,6 +23,8 @@ him, like on a call.
   I do not have to ask how things went.
 - **US-5** — As a user, I want to talk to him and hear him answer, so that I can
   use him without typing.
+- **US-6** — As a user, I want to send a voice message instead of typing a
+  question, so that I can ask him something with my hands busy.
 
 ## Acceptance criteria
 
@@ -57,10 +59,21 @@ him, like on a call.
   and can be asked in writing about what was said.
 - Links and code are posted in the text channel, not read out.
 
+**US-6**
+
+- A voice message is handled as if the words had been typed in it: he answers it
+  in the text channel, like any other message.
+- What he gets is the transcript, marked as spoken, so he treats misheard words
+  as likely and does not say the text was typed.
+- The transcription is done by the speech model on OpenRouter, not on the server.
+- A voice message that cannot be turned into words reaches him as a short note
+  saying so, so he can ask for the words instead of never hearing about it.
+
 ## Edge cases
 
 - **Messages from bots** — ignored.
-- **Attachments** — he gets the name and link, not the content.
+- **Attachments** — he gets the name and link, not the content, except for
+  audio (see below).
 - **Long answers** — one message holds 2000 characters. Longer ones have to be
   split or shortened.
 - **First start** — messages older than the first start are not read.
@@ -81,6 +94,21 @@ him, like on a call.
 - **Restart during a call** — he comes back by himself. What was said meanwhile
   is lost.
 - **No voice channel set** — voice is off, the rest works.
+
+- **Voice messages** — an audio attachment is in Ogg (Opus) from Discord, and
+  is sent to the speech model as it is, without converting it: no ffmpeg, nothing
+  extra to install. MP3, M4A, WAV, WebM, FLAC and AAC are taken too, from
+  the content type or else the file name. The audio is the only attachment that
+  is not passed on by link: the link is signed, so it stays out of the event, and
+  it does not mention that a message was audio at all.
+- **One voice message per message** — only the first audio attachment is
+  transcribed. Other files keep their name and link.
+- **Long voice messages** — over 10 minutes or 20 MB it is not transcribed, and
+  the message says so. A download is given up after 30 seconds, and a call to the
+  speech model after 20, so neither hangs the publisher. A transcript that comes
+  back empty is said to be so.
+- **Transcription failed** — the note is in the message, which is published as
+  any other, so a restart does not try the audio again.
 
 ## Non-goals
 
