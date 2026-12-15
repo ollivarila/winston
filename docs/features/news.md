@@ -48,11 +48,10 @@ records when it last answered.
   Willison; Lobsters; LWN; Ars Technica; the Cloudflare and GitHub blogs; arXiv
   cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities and the NVD's
   changed CVEs, BleepingComputer, The Record, Krebs on Security and oss-security
-  (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); CNBC
-  Finance and Economy, WSJ Markets, FT Markets, Bloomberg Markets, the
-  Economist's finance section, what companies listed on Nasdaq Helsinki
-  disclose, and the press releases of the Bank of Finland, its Bulletin, the
-  Federal Reserve and the ECB (markets).
+  (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); WSJ
+  Markets, FT Markets, Bloomberg Markets, the Economist's finance section, what
+  companies listed on Nasdaq Helsinki disclose, and the press releases of the
+  Bank of Finland, its Bulletin, the Federal Reserve and the ECB (markets).
 - A source is read every 10 minutes. All of them in a cycle take seconds. The
   first read of a process waits a few seconds, so nothing is fetched while the
   service is still starting.
