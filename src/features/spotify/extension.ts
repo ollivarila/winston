@@ -1,3 +1,5 @@
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { log } from "../../shared/log.ts";
@@ -22,9 +24,12 @@ const PROMPT = `The spotify_ tools control the owner's Spotify: what plays, wher
 - Playback needs a device with Spotify open. When none is active, name one from spotify_status.
 - spotify.track_changed events: a new song started, with the next ones. They come only while spotify_watch is on, and each costs a run, so turn it on only when the owner wants you to keep the music going, and off when they are done. Then keep a few songs queued that fit what they asked for; when enough are ahead, do nothing and say nothing.`;
 
-/** Lets the agent control the owner's playback and search the tracks of their own playlists. */
-export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWatch): Extension => {
-  const playlists = createPlaylistIndex(spotify);
+/**
+ * Lets the agent control the owner's playback and search the tracks of their own playlists. The tracks read are kept
+ * in `dataDir`, so that a restart reads again only the playlists that changed.
+ */
+export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWatch, dataDir: string): Extension => {
+  const playlists = createPlaylistIndex(spotify, join(dataDir, "spotify-playlists.json"));
   return defineExtension({
     name: "spotify",
     tools: [
@@ -246,15 +251,25 @@ type ListedPlaylist = {
   readonly items?: { readonly total: number };
 };
 
-/** The owner's playlists, kept in memory and read again only when Spotify says one changed. */
-const createPlaylistIndex = (spotify: SpotifyClient) => {
-  const known = new Map<string, { readonly snapshot: string; readonly playlist: Playlist }>();
+type Known = Map<string, { readonly snapshot: string; readonly playlist: Playlist }>;
+
+/** The owner's playlists, kept in the file at `path` and read again only when Spotify says one changed. */
+const createPlaylistIndex = (spotify: SpotifyClient, path: string) => {
+  let loaded: Promise<Known> | undefined;
+  const knownPlaylists = () => (loaded ??= loadKnown(path));
+  /** One save at a time, each with all that is known by then. A failed one costs only reading again after a restart. */
+  let saving: Promise<void> = Promise.resolve();
+  const save = (known: Known) =>
+    (saving = saving.then(() =>
+      saveKnown(path, known).catch((error: unknown) => log.warn("spotify.playlists_not_saved", { error })),
+    ));
   /** Pages of a read cut short, e.g. by Spotify asking to wait, so that trying again goes on from there. */
   const unfinished = new Map<string, { readonly snapshot: string; readonly done: Map<number, readonly Entry[]> }>();
 
   const listed = (signal: AbortSignal | undefined) => pages<ListedPlaylist>(spotify, "/me/playlists", signal, {});
 
   const read = async ({ id, name, uri, snapshot_id }: ListedPlaylist, signal: AbortSignal | undefined) => {
+    const known = await knownPlaylists();
     const cached = known.get(id);
     if (cached?.snapshot === snapshot_id) return cached.playlist;
     if (unfinished.get(id)?.snapshot !== snapshot_id) unfinished.set(id, { snapshot: snapshot_id, done: new Map() });
@@ -274,6 +289,7 @@ const createPlaylistIndex = (spotify: SpotifyClient) => {
     unfinished.delete(id);
     const playlist = { name, uri, tracks };
     known.set(id, { snapshot: snapshot_id, playlist });
+    await save(known);
     return playlist;
   };
 
@@ -291,8 +307,9 @@ const createPlaylistIndex = (spotify: SpotifyClient) => {
     /** What matches `query`, in `only` or in all of them, as text for the model. */
     search: async (query: string, only: string | undefined, signal: AbortSignal | undefined): Promise<string> => {
       const current = await listed(signal);
-      // Playlists that are gone are forgotten.
+      // Playlists that are gone are forgotten, when the file is next written.
       const ids = new Set(current.map(({ id }) => id));
+      const known = await knownPlaylists();
       for (const id of known.keys()) if (!ids.has(id)) known.delete(id);
       const chosen = only === undefined ? current : [findPlaylist(current, only)];
       const all = await Promise.all(chosen.map((playlist) => read(playlist, signal)));
@@ -344,6 +361,34 @@ const pages = async <I>(
   const offsets = Array.from({ length: Math.ceil(total / PAGE) - 1 }, (_, index) => (index + 1) * PAGE);
   await Promise.all(offsets.filter((offset) => !done.has(offset)).map(page));
   return [0, ...offsets].flatMap((offset) => done.get(offset) ?? []);
+};
+
+/** What was kept; nothing if there is no file or it cannot be read, since it is only a copy of what Spotify has. */
+const loadKnown = async (path: string): Promise<Known> => {
+  try {
+    const stored = JSON.parse(await readFile(path, "utf8")) as Record<
+      string,
+      { snapshot: string; name: string; uri: string; tracks: Track[] | null }
+    >;
+    return new Map(
+      Object.entries(stored).map(([id, { snapshot, name, uri, tracks }]) => [
+        id,
+        { snapshot, playlist: { name, uri, tracks: tracks ?? undefined } },
+      ]),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log.warn("spotify.playlists_unreadable", { error });
+    return new Map();
+  }
+};
+
+/** Renamed into place, so a crash never leaves half of it. */
+const saveKnown = async (path: string, known: Known): Promise<void> => {
+  const stored = Object.fromEntries(
+    [...known].map(([id, { snapshot, playlist }]) => [id, { snapshot, ...playlist, tracks: playlist.tracks ?? null }]),
+  );
+  await writeFile(`${path}.tmp`, JSON.stringify(stored));
+  await rename(`${path}.tmp`, path);
 };
 
 /** By uri, id or name, case and accents aside; when none fits, says which there are, so the next try can. */

@@ -81,8 +81,9 @@ await using winston = await startWinston(
       ...(config.spotify
         ? [
             createSpotifyExtension(
-              createSpotifyClient(config.spotify),
+              createSpotifyClient(config.spotify, config.dataDir),
               openSpotifyWatch(spotifyWatchPath(config.dataDir)),
+              config.dataDir,
             ),
           ]
         : []),

@@ -70,9 +70,14 @@ so that "play that song from my running mix" needs no uri.
 - **Followed playlists** — Spotify shares the tracks of a playlist only with its
   owner and collaborators. Their names are searched, their tracks are not, and
   he says how many were left out.
-- **Too many requests** — he waits as long as Spotify asks, up to 30 seconds.
-  Longer, he is told how long, and nothing more is sent until then. A playlist
-  read cut short goes on from where it stopped on the next try.
+- **Too many requests** — requests go one at a time, with a pause between
+  them, so that Spotify's limit is not reached. If it is anyway, he waits as
+  long as Spotify asks, up to 30 seconds. Longer, he is told how long, and
+  nothing is sent until then, also not after a restart or by the song events. A
+  playlist read cut short goes on from where it stopped on the next try.
+- **Restarts** — the tracks read are kept, so after a restart or release only
+  playlists that changed are read again. If the kept copy cannot be read, all of
+  them are read again.
 - **Sign-in revoked** — he gets an error that says to sign in again.
 - **Kind of music** — Spotify gives no genre or mood, so he chooses artists by
   what he knows of them. Artists he does not know he may leave out or guess
@@ -86,7 +91,8 @@ so that "play that song from my running mix" needs no uri.
 - **New refresh token** — Spotify may hand out a new one when signing in. It is
   used until a restart and not stored. If Spotify ever stops taking the old one,
   sign in again with `pnpm spotify:login`.
-- **First search** — reads every playlist; a large library takes a while.
+- **First search** — reads every playlist; a large library takes a while: about
+  half a minute for a playlist of thousands of tracks.
 - **Not set up** — without the Spotify variables he has no Spotify tools. With
   only some of them he does not start, so a typo is not missed.
 

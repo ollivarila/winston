@@ -13,7 +13,7 @@ log.info("publisher.up", { publisher: "spotify", configured: spotify !== undefin
 
 await using _watcher = spotify
   ? startSpotifyWatcher(
-      createSpotifyClient(spotify),
+      createSpotifyClient(spotify, dataDir),
       openSpotifyWatch(spotifyWatchPath(dataDir)),
       createEventPublisher(eventSocketPath(dataDir)),
     )

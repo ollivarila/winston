@@ -1,4 +1,7 @@
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { log } from "../../shared/log.ts";
 import type { SpotifyConfig } from "./config.ts";
 
 export const SPOTIFY_URLS = {
@@ -7,8 +10,11 @@ export const SPOTIFY_URLS = {
 };
 
 const TIMEOUT_MS = 20_000;
-/** Requests in flight at once, whoever makes them; more makes Spotify ask to slow down. */
-const MAX_IN_FLIGHT = 4;
+/**
+ * Time between two requests, which go one at a time. Spotify does not say what it allows, and going over it once cost
+ * a day without Spotify: reading a playlist of thousands of tracks takes half a minute this way, and it is read once.
+ */
+const GAP_MS = 300;
 /** Spotify asks to wait after too many requests; longer waits fail instead of holding up the agent. */
 const MAX_RETRY_AFTER_S = 30;
 const MAX_RETRIES = 3;
@@ -98,18 +104,25 @@ export const requestToken = async (
   return { ...body, access_token: body.access_token };
 };
 
+/**
+ * `dataDir` keeps until when Spotify asked to wait, so that neither a restart nor the other process asks before then:
+ * asking early makes Spotify wait longer.
+ */
 export const createSpotifyClient = (
   config: SpotifyConfig,
-  urls: { readonly api: string; readonly accounts: string } = SPOTIFY_URLS,
+  dataDir: string,
+  {
+    urls = SPOTIFY_URLS,
+    gapMs = GAP_MS,
+  }: { readonly urls?: { readonly api: string; readonly accounts: string }; readonly gapMs?: number } = {},
 ): SpotifyClient => {
   let token: { readonly value: string; readonly expiresAt: number } | undefined;
   // Spotify may hand out a new refresh token; it replaces the configured one until a restart.
   let refreshToken = config.refreshToken;
   /** Shared by requests made at once, so they sign in once. */
   let pending: Promise<string> | undefined;
-  /** Until when Spotify asked everyone to wait. */
-  let pausedUntil = 0;
-  const slots = createSlots(MAX_IN_FLIGHT);
+  const pause = openPause(join(dataDir, "spotify-paused-until"));
+  const queue = createQueue(gapMs);
 
   const signIn = async (signal: AbortSignal | undefined): Promise<string> => {
     const body = await requestToken(
@@ -141,11 +154,12 @@ export const createSpotifyClient = (
       const url = `${urls.api}${path}${params.size > 0 ? `?${params}` : ""}`;
       for (let attempt = 0; ; attempt++) {
         const bearer = await accessToken(signal);
-        const wait = pausedUntil - Date.now();
+        const wait = (await pause.until()) - Date.now();
         // Asking again before then only makes Spotify wait longer.
         if (wait > MAX_RETRY_AFTER_S * 1000) throw tooMany(wait);
         if (wait > 0) await sleep(wait, undefined, { signal });
-        const response = await slots.run(() =>
+        const started = Date.now();
+        const response = await queue.run(() =>
           send(url, signal, {
             method,
             headers: {
@@ -156,15 +170,16 @@ export const createSpotifyClient = (
           }),
         );
         const text = await response.text();
+        log.info("spotify.request", { method, path, status: response.status, durationMs: Date.now() - started });
         if (response.status === 401 && attempt === 0) {
           token = undefined;
           continue;
         }
         const retryAfter = Number(response.headers.get("retry-after") ?? 1);
         if (response.status === 429) {
-          pausedUntil = Math.max(pausedUntil, Date.now() + retryAfter * 1000);
+          const until = await pause.wait(Date.now() + retryAfter * 1000);
           if (attempt < MAX_RETRIES && retryAfter <= MAX_RETRY_AFTER_S) continue;
-          throw tooMany(pausedUntil - Date.now());
+          throw tooMany(until - Date.now());
         }
         if (!response.ok) throw refusal(response.status, text);
         return text ? JSON.parse(text) : undefined;
@@ -178,22 +193,41 @@ const send = (url: string, signal: AbortSignal | undefined, init: RequestInit): 
   return fetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 };
 
-/** Runs at most `size` tasks at once; the rest wait their turn. */
-const createSlots = (size: number) => {
-  let free = size;
-  const waiting: (() => void)[] = [];
+/** Runs tasks one at a time, starting each at least `gapMs` after the one before. */
+const createQueue = (gapMs: number) => {
+  let last: Promise<unknown> = Promise.resolve();
+  let startedAt = 0;
   return {
-    run: async <T>(task: () => Promise<T>): Promise<T> => {
-      if (free > 0) free--;
-      else await new Promise<void>((resolve) => waiting.push(resolve));
-      try {
-        return await task();
-      } finally {
-        // Handed straight to the next in line, so nobody can take it in between.
-        const next = waiting.shift();
-        if (next) next();
-        else free++;
-      }
+    run: <T>(task: () => Promise<T>): Promise<T> => {
+      const turn = last.then(async () => {
+        const wait = startedAt + gapMs - Date.now();
+        if (wait > 0) await sleep(wait);
+        startedAt = Date.now();
+        return task();
+      });
+      last = turn.catch(() => undefined);
+      return turn;
+    },
+  };
+};
+
+/** Until when Spotify asked to wait, kept in the file at `path` and in memory, whichever is later. */
+const openPause = (path: string) => {
+  let until = 0;
+  return {
+    until: async (): Promise<number> => {
+      const stored = await readFile(path, "utf8").then(Number, () => 0);
+      until = Math.max(until, Number.isFinite(stored) ? stored : 0);
+      return until;
+    },
+    /** Waits until `time` too; gives the time to wait until. */
+    wait: async (time: number): Promise<number> => {
+      until = Math.max(until, time);
+      // Renamed into place, so the other process never reads half of it.
+      const temporary = `${path}.${process.pid}.tmp`;
+      await writeFile(temporary, String(until));
+      await rename(temporary, path);
+      return until;
     },
   };
 };

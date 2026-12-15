@@ -1,7 +1,7 @@
 import { once } from "node:events";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -18,11 +18,14 @@ let requests: Request[];
 let routes: Record<string, Reply | ((request: Request) => Reply | Promise<Reply>)>;
 let tokens: number;
 let watchPath: string;
+/** When each API request arrived. */
+let sent: number[];
 
 beforeEach(async () => {
   requests = [];
   tokens = 0;
   routes = {};
+  sent = [];
   watchPath = join(await mkdtemp(join(tmpdir(), "spotify-")), "watch.on");
   server = createServer(async (req, res) => {
     let raw = "";
@@ -45,6 +48,7 @@ beforeEach(async () => {
       auth: req.headers.authorization ?? "",
     };
     requests.push(request);
+    sent.push(Date.now());
     const route = routes[`${request.method} ${request.path}`];
     const reply = typeof route === "function" ? await route(request) : (route ?? { status: 204 });
     res.writeHead(reply.status ?? 200, { "content-type": "application/json", ...reply.headers });
@@ -59,13 +63,14 @@ afterEach(() => {
 
 const basic = `Basic ${Buffer.from("id:secret").toString("base64")}`;
 
-const spotify = (refreshToken = "refresh") => {
+/** A fresh process, as after a restart: only what is in the data directory is kept. */
+const spotify = (refreshToken = "refresh", gapMs = 0) => {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const client = createSpotifyClient(
-    { clientId: "id", clientSecret: "secret", refreshToken },
-    { api: `${base}/v1`, accounts: base },
-  );
-  const tools = createSpotifyExtension(client, openSpotifyWatch(watchPath)).tools ?? [];
+  const client = createSpotifyClient({ clientId: "id", clientSecret: "secret", refreshToken }, dirname(watchPath), {
+    urls: { api: `${base}/v1`, accounts: base },
+    gapMs,
+  });
+  const tools = createSpotifyExtension(client, openSpotifyWatch(watchPath), dirname(watchPath)).tools ?? [];
   /** Calls a tool as the model would. */
   return async (name: string, params: Record<string, unknown> = {}): Promise<string> => {
     const tool = tools.find((candidate) => candidate.name === name);
@@ -411,7 +416,7 @@ it("tells what plays also when it is a podcast", async () => {
   expect(await spotify()("spotify_status")).toContain("Playing: Episode 1 by Show spotify:episode:1");
 });
 
-it("keeps at most 4 requests in flight, however many pages a search reads", async () => {
+it("sends one request at a time, however many pages a search reads", async () => {
   let inFlight = 0;
   let most = 0;
   routes["GET /me/playlists"] = paged(Array.from({ length: 5 }, (_, index) => playlist(`p${index}`, `List ${index}`)));
@@ -426,7 +431,7 @@ it("keeps at most 4 requests in flight, however many pages a search reads", asyn
 
   await spotify()("spotify_search_playlists", { query: "nothing" });
 
-  expect(most).toBeLessThanOrEqual(4);
+  expect(most).toBe(1);
 });
 
 it("takes a device id as it is", async () => {
@@ -517,5 +522,48 @@ it("does not ask again while Spotify wants a long wait", async () => {
 
   await expect(call("spotify_control", { action: "next" })).rejects.toThrow("wait 3600 s more");
   await expect(call("spotify_control", { action: "pause" })).rejects.toThrow("Spotify asks to wait");
+  expect(requests).toHaveLength(1);
+});
+
+it("leaves time between requests", async () => {
+  const call = spotify("refresh", 50);
+  await call("spotify_control", { action: "next" });
+  await call("spotify_control", { action: "next" });
+
+  expect(requests).toHaveLength(2);
+  const [first, second] = sent;
+  expect((second ?? 0) - (first ?? 0)).toBeGreaterThanOrEqual(45);
+});
+
+const reads = () => requests.filter(({ path }) => path.endsWith("/items")).length;
+
+it("keeps the tracks read over a restart, and reads again only what changed", async () => {
+  let snapshot = "s1";
+  routes["GET /me/playlists"] = (request) => paged([playlist("a", "Big", snapshot), playlist("b", "Small")])(request);
+  routes["GET /playlists/a/items"] = paged(Array.from({ length: 120 }, (_, index) => track(`a${index}`, "X")));
+  routes["GET /playlists/b/items"] = paged([track("Song", "Y")]);
+
+  await spotify()("spotify_search_playlists", { query: "song" });
+  expect(reads()).toBe(4);
+  expect(await spotify()("spotify_search_playlists", { query: "a119" })).toContain("a119 by X");
+  expect(reads()).toBe(4);
+  snapshot = "s2";
+  await spotify()("spotify_search_playlists", { query: "song" });
+  expect(reads()).toBe(7);
+});
+
+it("reads everything again when the kept copy cannot be read", async () => {
+  await writeFile(join(dirname(watchPath), "spotify-playlists.json"), "{ half");
+  routes["GET /me/playlists"] = paged([playlist("a", "Mix")]);
+  routes["GET /playlists/a/items"] = paged([track("Song", "X")]);
+
+  expect(await spotify()("spotify_search_playlists", { query: "song" })).toContain("Song by X");
+});
+
+it("does not ask Spotify again before the wait it asked for, also after a restart", async () => {
+  routes["POST /me/player/next"] = { status: 429, headers: { "retry-after": "86000" } };
+
+  await expect(spotify()("spotify_control", { action: "next" })).rejects.toThrow("wait 86000 s more");
+  await expect(spotify()("spotify_status")).rejects.toThrow("Spotify asks to wait");
   expect(requests).toHaveLength(1);
 });
