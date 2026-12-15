@@ -141,7 +141,10 @@ export const createSpotifyClient = (
       const url = `${urls.api}${path}${params.size > 0 ? `?${params}` : ""}`;
       for (let attempt = 0; ; attempt++) {
         const bearer = await accessToken(signal);
-        if (pausedUntil > Date.now()) await sleep(pausedUntil - Date.now(), undefined, { signal });
+        const wait = pausedUntil - Date.now();
+        // Asking again before then only makes Spotify wait longer.
+        if (wait > MAX_RETRY_AFTER_S * 1000) throw tooMany(wait);
+        if (wait > 0) await sleep(wait, undefined, { signal });
         const response = await slots.run(() =>
           send(url, signal, {
             method,
@@ -158,9 +161,10 @@ export const createSpotifyClient = (
           continue;
         }
         const retryAfter = Number(response.headers.get("retry-after") ?? 1);
-        if (response.status === 429 && attempt < MAX_RETRIES && retryAfter <= MAX_RETRY_AFTER_S) {
+        if (response.status === 429) {
           pausedUntil = Math.max(pausedUntil, Date.now() + retryAfter * 1000);
-          continue;
+          if (attempt < MAX_RETRIES && retryAfter <= MAX_RETRY_AFTER_S) continue;
+          throw tooMany(pausedUntil - Date.now());
         }
         if (!response.ok) throw refusal(response.status, text);
         return text ? JSON.parse(text) : undefined;
@@ -193,6 +197,12 @@ const createSlots = (size: number) => {
     },
   };
 };
+
+const tooMany = (waitMs: number): SpotifyError =>
+  new SpotifyError(
+    429,
+    `too many requests: Spotify asks to wait ${Math.ceil(waitMs / 1000)} s more. Try again after that, not before; what was read so far is kept`,
+  );
 
 const refusal = (status: number, text: string): SpotifyError => {
   try {

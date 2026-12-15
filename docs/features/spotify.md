@@ -36,6 +36,8 @@ so that "play that song from my running mix" needs no uri.
 - He can list the playlists, own and followed, with how many tracks each has,
   without reading any tracks, to find the one the owner names.
 - A search can be limited to one playlist; then only that one is read.
+- A playlist can be named by its name, id or uri. One that is not found gets an
+  answer that lists the playlists there are.
 - Every word of the search must match the title, artists or album; case and
   accents do not matter. Playlists are found by name.
 - A track that is in several playlists is listed once, with all of them.
@@ -69,6 +71,8 @@ so that "play that song from my running mix" needs no uri.
   owner and collaborators. Their names are searched, their tracks are not, and
   he says how many were left out.
 - **Too many requests** — he waits as long as Spotify asks, up to 30 seconds.
+  Longer, he is told how long, and nothing more is sent until then. A playlist
+  read cut short goes on from where it stopped on the next try.
 - **Sign-in revoked** — he gets an error that says to sign in again.
 - **Kind of music** — Spotify gives no genre or mood, so he chooses artists by
   what he knows of them. Artists he does not know he may leave out or guess

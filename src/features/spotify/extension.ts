@@ -11,10 +11,12 @@ const MAX_MATCHES = 30;
 const MAX_MIX = 100;
 /** What Spotify device ids look like; anything else is taken for a name. */
 const DEVICE_ID = /^[0-9a-f]{40}$/;
+const PLAYLIST_URI = /^spotify:playlist:[0-9A-Za-z]+$/;
 
 const PROMPT = `The spotify_ tools control the owner's Spotify: what plays, where, and how loud. Do what the owner asks; do not start, stop or change music on your own.
 
-- To find a playlist the owner names, list them with spotify_playlists.
+- Playlists can be given by name, id or uri. When unsure which one the owner means, list them with spotify_playlists.
+- Spotify limits how often you may ask. When it says to wait, wait that long before trying again, and do not call several spotify_ tools at once.
 - To play something from their playlists, find it with spotify_search_playlists, then play the track's uri with its playlist's uri, so that the playlist goes on after it.
 - To play a kind of music from a playlist, get its artists with spotify_playlist_artists, choose the ones that fit from what you know of them, and play them with spotify_play's artists and playlist.
 - Playback needs a device with Spotify open. When none is active, name one from spotify_status.
@@ -39,11 +41,9 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
         parameters: obj({
           uri: opt(str({ pattern: "^spotify:", description: "e.g. spotify:track:..., spotify:playlist:..." })),
           playlist: opt(
-            str({
-              pattern: "^spotify:playlist:",
-              description:
-                "For a track: the playlist to go on with after it. For artists: the playlist to take tracks from",
-            }),
+            playlistParameter(
+              "For a track: the playlist to go on with after it. For artists: the playlist to take tracks from",
+            ),
           ),
           artists: opt(
             arr(str({ minLength: 1 }), { minItems: 1, description: "Names as spotify_playlist_artists gives them" }),
@@ -52,12 +52,18 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
         }),
         execute: async ({ uri, playlist, artists, device }, _api, { abortSignal }) => {
           if (artists && (uri || !playlist)) throw new Error("artists needs playlist, and no uri");
-          const mix = artists && playlist ? mixOf(await playlists.tracks(playlist, abortSignal), artists) : undefined;
-          if (mix?.length === 0) throw new Error(`No tracks by ${artists?.join(", ")} in ${playlist}`);
+          // A whole uri is played as it is; anything else is looked up, and so is a playlist to take tracks from.
+          const from =
+            playlist !== undefined && (artists || !PLAYLIST_URI.test(playlist))
+              ? await playlists.find(playlist, abortSignal)
+              : undefined;
+          const context = from?.uri ?? playlist;
+          const mix = artists && from ? mixOf(await playlists.tracks(from, abortSignal), artists) : undefined;
+          if (mix?.length === 0) throw new Error(`No tracks by ${artists?.join(", ")} in ${from?.name}`);
           const deviceId = device === undefined ? undefined : await findDevice(spotify, device, abortSignal);
-          const body = mix ? { uris: mix.map((track) => track.uri) } : playBody(uri, playlist);
+          const body = mix ? { uris: mix.map((track) => track.uri) } : playBody(uri, context);
           await spotify.request("PUT", "/me/player/play", { query: { device_id: deviceId }, body }, abortSignal);
-          const what = uri ?? playlist;
+          const what = uri ?? context;
           return text(mix ? `Playing ${mix.length} tracks.` : what ? `Playing ${what}.` : "Resumed.");
         },
       }),
@@ -106,9 +112,7 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
           "Find tracks in the owner's playlists by title, artist or album, and playlists by name. Every word must match; case and accents do not matter. Give playlist to search only that one, which is quicker.",
         parameters: obj({
           query: str({ minLength: 1 }),
-          playlist: opt(
-            str({ pattern: "^spotify:playlist:", description: "Search only this one, from spotify_playlists" }),
-          ),
+          playlist: opt(playlistParameter("Search only this one")),
         }),
         replay: "safe",
         execute: async ({ query, playlist }, _api, context) =>
@@ -128,10 +132,10 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
       defineTool({
         name: "spotify_playlist_artists",
         description: "The artists of one of the owner's playlists, with how many of its tracks each has, most first.",
-        parameters: obj({ playlist: str({ pattern: "^spotify:playlist:" }) }),
+        parameters: obj({ playlist: playlistParameter("The playlist") }),
         replay: "safe",
-        execute: async ({ playlist }, _api, context) =>
-          text(artistsOf(await playlists.tracks(playlist, context.abortSignal))),
+        execute: async ({ playlist }, _api, { abortSignal }) =>
+          text(artistsOf(await playlists.tracks(await playlists.find(playlist, abortSignal), abortSignal))),
       }),
       defineTool({
         name: "spotify_watch",
@@ -151,6 +155,9 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
 };
 
 const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
+
+const playlistParameter = (description: string) =>
+  str({ minLength: 1, description: `${description}: its name, id or uri, as spotify_playlists gives them` });
 
 type Device = {
   readonly id: string | null;
@@ -227,6 +234,9 @@ const playBody = (uri: string | undefined, playlist: string | undefined) => {
 /** Undefined tracks: a followed playlist, whose tracks Spotify shares only with its owner. */
 type Playlist = { readonly name: string; readonly uri: string; readonly tracks: readonly Track[] | undefined };
 
+/** One entry of a playlist; null when the track is no longer available. */
+type Entry = { readonly item: SpotifyItem | null };
+
 type ListedPlaylist = {
   readonly id: string;
   readonly name: string;
@@ -239,21 +249,29 @@ type ListedPlaylist = {
 /** The owner's playlists, kept in memory and read again only when Spotify says one changed. */
 const createPlaylistIndex = (spotify: SpotifyClient) => {
   const known = new Map<string, { readonly snapshot: string; readonly playlist: Playlist }>();
+  /** Pages of a read cut short, e.g. by Spotify asking to wait, so that trying again goes on from there. */
+  const unfinished = new Map<string, { readonly snapshot: string; readonly done: Map<number, readonly Entry[]> }>();
 
   const listed = (signal: AbortSignal | undefined) => pages<ListedPlaylist>(spotify, "/me/playlists", signal, {});
 
   const read = async ({ id, name, uri, snapshot_id }: ListedPlaylist, signal: AbortSignal | undefined) => {
     const cached = known.get(id);
     if (cached?.snapshot === snapshot_id) return cached.playlist;
+    if (unfinished.get(id)?.snapshot !== snapshot_id) unfinished.set(id, { snapshot: snapshot_id, done: new Map() });
     let tracks: Track[] | undefined;
     try {
-      const items = await pages<{ readonly item: SpotifyItem | null }>(spotify, `/playlists/${id}/items`, signal, {
-        fields: "total,items(item(name,uri,artists(name),album(name),show(name)))",
-      });
+      const items = await pages<Entry>(
+        spotify,
+        `/playlists/${id}/items`,
+        signal,
+        { fields: "total,items(item(name,uri,artists(name),album(name),show(name)))" },
+        unfinished.get(id)?.done,
+      );
       tracks = items.flatMap(({ item }) => (item ? [toTrack(item)] : []));
     } catch (error) {
       if (!(error instanceof SpotifyError && error.status === 403)) throw error;
     }
+    unfinished.delete(id);
     const playlist = { name, uri, tracks };
     known.set(id, { snapshot: snapshot_id, playlist });
     return playlist;
@@ -261,12 +279,13 @@ const createPlaylistIndex = (spotify: SpotifyClient) => {
 
   return {
     list: listed,
-    /** The tracks of one playlist, read only if it changed. */
-    tracks: async (uri: string, signal: AbortSignal | undefined): Promise<readonly Track[]> => {
-      const wanted = (await listed(signal)).find((playlist) => playlist.uri === uri);
-      if (!wanted) throw new Error(`${uri} is not one of the owner's playlists; find it with spotify_search_playlists`);
-      const { tracks } = await read(wanted, signal);
-      if (!tracks) throw new Error(`Spotify shares the tracks of ${wanted.name} only with its owner`);
+    /** The playlist `wanted` names by its uri, id or name. */
+    find: async (wanted: string, signal: AbortSignal | undefined): Promise<ListedPlaylist> =>
+      findPlaylist(await listed(signal), wanted),
+    /** Its tracks, read only if it changed. */
+    tracks: async (playlist: ListedPlaylist, signal: AbortSignal | undefined): Promise<readonly Track[]> => {
+      const { tracks } = await read(playlist, signal);
+      if (!tracks) throw new Error(`Spotify shares the tracks of ${playlist.name} only with its owner`);
       return tracks;
     },
     /** What matches `query`, in `only` or in all of them, as text for the model. */
@@ -275,9 +294,7 @@ const createPlaylistIndex = (spotify: SpotifyClient) => {
       // Playlists that are gone are forgotten.
       const ids = new Set(current.map(({ id }) => id));
       for (const id of known.keys()) if (!ids.has(id)) known.delete(id);
-      const chosen = only === undefined ? current : current.filter(({ uri }) => uri === only);
-      if (only !== undefined && chosen.length === 0)
-        throw new Error(`${only} is not one of the owner's playlists; list them with spotify_playlists`);
+      const chosen = only === undefined ? current : [findPlaylist(current, only)];
       const all = await Promise.all(chosen.map((playlist) => read(playlist, signal)));
       const words = normalize(query).split(/\s+/).filter(Boolean);
       const matches = (searched: string) => {
@@ -310,22 +327,34 @@ const pages = async <I>(
   path: string,
   signal: AbortSignal | undefined,
   query: Record<string, string>,
+  /** Pages already read, by offset; filled in as pages arrive, so a failed read keeps what it got. */
+  done = new Map<number, readonly I[]>(),
 ): Promise<I[]> => {
-  const page = (offset: number) =>
-    spotify.request(
+  const page = async (offset: number) => {
+    const { total, items } = (await spotify.request(
       "GET",
       path,
       { query: { ...query, limit: String(PAGE), offset: String(offset) } },
       signal,
-    ) as Promise<{
-      readonly total: number;
-      readonly items: readonly I[];
-    }>;
-  const first = await page(0);
-  const rest = await Promise.all(
-    Array.from({ length: Math.ceil(first.total / PAGE) - 1 }, (_, index) => page((index + 1) * PAGE)),
-  );
-  return [first, ...rest].flatMap(({ items }) => items);
+    )) as { readonly total: number; readonly items: readonly I[] };
+    done.set(offset, items);
+    return total;
+  };
+  const total = await page(0);
+  const offsets = Array.from({ length: Math.ceil(total / PAGE) - 1 }, (_, index) => (index + 1) * PAGE);
+  await Promise.all(offsets.filter((offset) => !done.has(offset)).map(page));
+  return [0, ...offsets].flatMap((offset) => done.get(offset) ?? []);
+};
+
+/** By uri, id or name, case and accents aside; when none fits, says which there are, so the next try can. */
+const findPlaylist = (listed: readonly ListedPlaylist[], wanted: string): ListedPlaylist => {
+  const name = normalize(wanted.trim());
+  const found =
+    listed.find(({ uri, id }) => uri === wanted || id === wanted) ??
+    listed.find((playlist) => normalize(playlist.name) === name);
+  if (found) return found;
+  const names = listed.map((playlist) => `${playlist.name} ${playlist.uri}`).join("; ");
+  throw new Error(`No playlist "${wanted}". ${names ? `The owner's playlists: ${names}` : "The owner has none."}`);
 };
 
 const normalize = (value: string) =>

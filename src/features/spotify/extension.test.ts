@@ -339,7 +339,7 @@ it("refuses the artists of a playlist that is not the owner's", async () => {
     "only with its owner",
   );
   await expect(call("spotify_playlist_artists", { playlist: "spotify:playlist:other" })).rejects.toThrow(
-    "not one of the owner's playlists",
+    'No playlist "spotify:playlist:other". The owner\'s playlists: Hits spotify:playlist:theirs',
   );
 });
 
@@ -465,6 +465,57 @@ it("searches one playlist only, reading no other", async () => {
   );
   expect(requests.some(({ path }) => path === "/playlists/b/items")).toBe(false);
   await expect(call("spotify_search_playlists", { query: "song", playlist: "spotify:playlist:gone" })).rejects.toThrow(
-    "not one of the owner's playlists",
+    'No playlist "spotify:playlist:gone"',
   );
+});
+
+it("takes a playlist by its name or id too, case and accents aside", async () => {
+  routes["GET /me/playlists"] = paged([playlist("abc123", "Kesä (੭｡╹▿╹｡)੭"), playlist("b", "Other")]);
+  routes["GET /playlists/abc123/items"] = paged([withArtists("1", "Barry White"), withArtists("2", "Abba")]);
+  const call = spotify();
+
+  expect(await call("spotify_playlist_artists", { playlist: "kesa (੭｡╹▿╹｡)੭" })).toBe("Abba 1; Barry White 1");
+  expect(await call("spotify_playlist_artists", { playlist: "abc123" })).toBe("Abba 1; Barry White 1");
+  await call("spotify_play", { uri: "spotify:track:1", playlist: "abc123" });
+  expect(played()).toEqual({ context_uri: "spotify:playlist:abc123", offset: { uri: "spotify:track:1" } });
+  await call("spotify_play", { uri: "spotify:track:1", playlist: "spotify:playlist:" }).catch(() => undefined);
+  expect(requests.at(-1)?.path).toBe("/me/playlists");
+});
+
+it("names the playlists there are when given one that is not, such as a uri without its id", async () => {
+  routes["GET /me/playlists"] = paged([playlist("a", "Mix")]);
+
+  await expect(spotify()("spotify_playlist_artists", { playlist: "spotify:playlist:" })).rejects.toThrow(
+    'No playlist "spotify:playlist:". The owner\'s playlists: Mix spotify:playlist:a',
+  );
+});
+
+it("goes on from where a read cut short by too many requests stopped", async () => {
+  const tracks = Array.from({ length: 500 }, (_, index) => track(`t${index}`, "X"));
+  let refusals = 0;
+  routes["GET /me/playlists"] = paged([playlist("a", "Big")]);
+  routes["GET /playlists/a/items"] = (request) => {
+    // Every try at one page is refused, until the read has given up once.
+    if (request.query.offset === "250" && refusals < 4) {
+      refusals++;
+      return { status: 429, headers: { "retry-after": "0" } };
+    }
+    return paged(tracks)(request);
+  };
+  const call = spotify();
+
+  await expect(call("spotify_search_playlists", { query: "t1" })).rejects.toThrow("Try again after that");
+  const before = requests.filter(({ path }) => path === "/playlists/a/items").length;
+  expect(await call("spotify_search_playlists", { query: "t499" })).toContain("t499 by X");
+  const again = requests.filter(({ path }) => path === "/playlists/a/items").slice(before);
+  expect(again.map(({ query }) => query.offset)).toEqual(["0", "250"]);
+});
+
+it("does not ask again while Spotify wants a long wait", async () => {
+  routes["POST /me/player/next"] = { status: 429, headers: { "retry-after": "3600" } };
+  const call = spotify();
+
+  await expect(call("spotify_control", { action: "next" })).rejects.toThrow("wait 3600 s more");
+  await expect(call("spotify_control", { action: "pause" })).rejects.toThrow("Spotify asks to wait");
+  expect(requests).toHaveLength(1);
 });
