@@ -170,7 +170,14 @@ export const createSpotifyClient = (
           }),
         );
         const text = await response.text();
-        log.info("spotify.request", { method, path, status: response.status, durationMs: Date.now() - started });
+        log.info("spotify.request", {
+          method,
+          path,
+          status: response.status,
+          durationMs: Date.now() - started,
+          // A uri that arrives cut short plays nothing and says only "not supported"; this shows which one it was.
+          ...(body !== undefined && typeof body === "object" && body !== null && { body }),
+        });
         if (response.status === 401 && attempt === 0) {
           token = undefined;
           continue;
