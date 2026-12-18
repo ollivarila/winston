@@ -382,7 +382,23 @@ it("plays every matching track when there are few, and fails when there are none
   await expect(call("spotify_play", { playlist: "spotify:playlist:a", artists: ["Nobody"] })).rejects.toThrow(
     "No tracks by Nobody",
   );
-  await expect(call("spotify_play", { artists: ["Bach"] })).rejects.toThrow("artists needs playlist");
+  await expect(call("spotify_play", { artists: ["Bach"] })).rejects.toThrow("artists needs a playlist");
+});
+
+it("takes a playlist by bare id, and says how to pass one when artists come without it", async () => {
+  routes["GET /me/playlists"] = paged([playlist("a", "Mix")]);
+  routes["GET /playlists/a/items"] = paged([withArtists("1", "Bach")]);
+  const call = spotify();
+
+  // What the model actually sends when it has read the id somewhere.
+  expect(await call("spotify_play", { playlist: "a", artists: ["Bach"] })).toBe("Playing 1 tracks.");
+  expect(played().uris).toEqual(["spotify:track:1"]);
+
+  // An empty one is still a lookup; a wrong name says which playlists there are, not that a playlist is missing.
+  await expect(call("spotify_play", { artists: ["Bach"], playlist: "Nope" })).rejects.toThrow("No playlist");
+  await expect(call("spotify_play", { uri: "spotify:track:1", artists: ["Bach"], playlist: "a" })).rejects.toThrow(
+    "Give artists with playlist, or a uri alone, not both",
+  );
 });
 
 it("turns song events on and off, off until turned on", async () => {

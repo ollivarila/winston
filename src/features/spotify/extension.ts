@@ -56,13 +56,19 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
           device: opt(str({ minLength: 1, description: "Device name or id; default the active one" })),
         }),
         execute: async ({ uri, playlist, artists, device }, _api, { abortSignal }) => {
-          if (artists && (uri || !playlist)) throw new Error("artists needs playlist, and no uri");
+          if (artists && uri) throw new Error("Give artists with playlist, or a uri alone, not both");
           // A whole uri is played as it is; anything else is looked up, and so is a playlist to take tracks from.
           const from =
-            playlist !== undefined && (artists || !PLAYLIST_URI.test(playlist))
+            playlist !== undefined && (artists || asUri(playlist) === undefined)
               ? await playlists.find(playlist, abortSignal)
               : undefined;
-          const context = from?.uri ?? playlist;
+          if (artists && !from) {
+            throw new Error(
+              "artists needs a playlist: the name, id or uri of one, as spotify_playlists gives them. Call with " +
+                '{"playlist": "spotify:playlist:...", "artists": ["..."]}',
+            );
+          }
+          const context = asUri(playlist ?? "") ?? playlist;
           const mix = artists && from ? mixOf(await playlists.tracks(from, abortSignal), artists) : undefined;
           if (mix?.length === 0) throw new Error(`No tracks by ${artists?.join(", ")} in ${from?.name}`);
           const deviceId = device === undefined ? undefined : await findDevice(spotify, device, abortSignal);
@@ -161,8 +167,16 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
 
 const text = (value: string) => ({ output: [{ type: "text" as const, text: value }] });
 
-const playlistParameter = (description: string) =>
+/** Written out, so that a model that sends a misspelt parameter can still see where each value goes. */
+const playlistParameter = (description: string): ReturnType<typeof str> =>
   str({ minLength: 1, description: `${description}: its name, id or uri, as spotify_playlists gives them` });
+
+/** One playlist by uri, or by bare id. */
+const asUri = (playlist: string): string | undefined =>
+  PLAYLIST_URI.test(playlist) ? playlist : IDEA.test(playlist) ? `spotify:playlist:${playlist}` : undefined;
+
+/** A Spotify id: nothing else in these parameter allows a typo to pass for one. */
+const IDEA = /^[0-9A-Za-z]{5,}$/;
 
 type Device = {
   readonly id: string | null;
