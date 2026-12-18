@@ -50,7 +50,10 @@ so that "play that song from my running mix" needs no uri.
 - He can see a playlist's artists with how many tracks each has, without
   reading every track.
 - Given artists he chose, he can play up to 100 of the playlist's tracks by
-  them, in random order.
+  them, in random order. The playlist may be given by name, id or uri; a bare
+  id is taken for one, so a model that drops the prefix still plays.
+- Artists without a playlist, or with a uri as well, are refused with a message
+  that shows how the call should look, rather than a guess at what was meant.
 
 **US-4**
 
