@@ -23,11 +23,18 @@ export const SPOKEN_RATE = 24_000;
 
 /** Turns speech into text and back. Both throw when the service fails. */
 export type Speech = {
-  /** `pcm` is at `HEARD_RATE`. Empty when there are no words in it. */
-  transcribe(pcm: Buffer): Promise<string>;
+  /**
+   * `audio` is 16-bit mono PCM at `HEARD_RATE` and is sent as a WAV file, or, with `format`, a file in that container
+   * as it is (e.g. `ogg` from a voice message): the service decodes it, so nothing has to convert it here. Empty when
+   * there are no words in it.
+   */
+  transcribe(audio: Buffer, format?: AudioFormat): Promise<string>;
   /** Resolves when the audio, at `SPOKEN_RATE`, starts to arrive. */
   synthesize(text: string, signal?: AbortSignal): Promise<Readable>;
 };
+
+/** Audio containers the service takes; the bytes have to be in the one named. */
+export type AudioFormat = "wav" | "mp3" | "flac" | "m4a" | "ogg" | "webm" | "aac";
 
 export const createSpeech = (apiKey: string, baseUrl = "https://openrouter.ai/api/v1"): Speech => {
   const post = async (path: string, body: unknown, signal?: AbortSignal): Promise<Response> => {
@@ -50,10 +57,13 @@ export const createSpeech = (apiKey: string, baseUrl = "https://openrouter.ai/ap
   };
 
   return {
-    transcribe: async (pcm) => {
+    transcribe: async (audio, format) => {
       const response = await post("/audio/transcriptions", {
         model: STT_MODEL,
-        input_audio: { data: toWav(pcm).toString("base64"), format: "wav" },
+        input_audio: {
+          data: (format === undefined ? toWav(audio) : audio).toString("base64"),
+          format: format ?? "wav",
+        },
       });
       const { text } = (await response.json()) as { text?: unknown };
       if (typeof text !== "string") throw new Error("/audio/transcriptions answered without a text");

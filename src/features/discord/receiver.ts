@@ -4,13 +4,18 @@ import { type APIMessage, Client, Events, GatewayIntentBits, PresenceUpdateStatu
 import type { EventPublisher, WinstonEvent } from "../../shared/events.ts";
 import { log } from "../../shared/log.ts";
 import type { DiscordConfig } from "./config.ts";
+import type { Speech } from "./speech.ts";
+import { type AudioAttachment, withVoiceMessage } from "./voice-message.ts";
 
 const PAGE = 100;
 
 /** The parts of a Discord message the receiver reads. */
 export type ChannelMessage = Pick<APIMessage, "id" | "channel_id" | "timestamp" | "content"> & {
   readonly author: Pick<APIMessage["author"], "id" | "username" | "bot">;
-  readonly attachments: readonly Pick<APIMessage["attachments"][number], "filename" | "url">[];
+  readonly attachments: readonly Pick<
+    APIMessage["attachments"][number],
+    "filename" | "url" | "content_type" | "size" | "duration_secs"
+  >[];
 };
 
 /** The channel as the receiver sees it; Discord, or a fake in tests. */
@@ -59,13 +64,14 @@ export const discordCursorPath = (dataDir: string, channelId: string): string =>
  * Producer: publishes messages posted in the channel as `discord.message` events, oldest first. Messages from bots are
  * skipped. The feed only says when to look: messages are always read from the channel, starting after the last handled
  * one, whose id is kept in `cursorPath`. So messages posted while this process, the connection or the agent was down
- * are published later. The very first run starts at the newest message. Disposing stops publishing.
+ * are published later. The very first run starts at the newest message. With `speech`, a voice message is published as
+ * what it says. Disposing stops publishing.
  */
 export const startDiscordReceiver = (
   feed: ChannelFeed,
   publisher: EventPublisher,
   cursorPath: string,
-  { retryMs = 10_000 } = {},
+  { retryMs = 10_000, speech, fetchAudio }: ReceiverOptions = {},
 ): Disposable => {
   let cursor: string | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -73,6 +79,14 @@ export const startDiscordReceiver = (
   let running = false;
   /** Something may have been posted since the current run last looked. */
   let wanted = false;
+  // Read one at a time, at its turn, so the events stay in order.
+  const toPublish = (message: ChannelMessage): Promise<Message> =>
+    speech === undefined
+      ? Promise.resolve({
+          content: message.content,
+          attachments: message.attachments.map(({ filename, url }) => ({ name: filename, url })),
+        })
+      : voiceEvent(message, speech, fetchAudio ?? fetch);
 
   const moveTo = async (id: string): Promise<void> => {
     // Renamed into place, so a crash never leaves a half-written cursor.
@@ -104,7 +118,7 @@ export const startDiscordReceiver = (
       for (const message of messages) {
         if (stopped) return;
         // A failure ends the run here; the retry starts again from this message, which keeps the order.
-        if (!message.author.bot) await publisher.publish(toEvent(message));
+        if (!message.author.bot) await publisher.publish(toEvent(message, await toPublish(message)));
         await moveTo(message.id);
         after = message.id;
       }
@@ -141,7 +155,22 @@ export const startDiscordReceiver = (
   };
 };
 
-const toEvent = (message: ChannelMessage): WinstonEvent => ({
+type ReceiverOptions = {
+  /** Retry delay after a failure. */
+  readonly retryMs?: number;
+  /** Turns a voice message into what it says. Without it, only the attachment is passed on. */
+  readonly speech?: Pick<Speech, "transcribe">;
+  readonly fetchAudio?: typeof fetch;
+};
+
+/** What the agent is told about a message, before it is wrapped in the event. */
+type Message = {
+  readonly content: string;
+  /** Listed by name when the URL is left out, for audio that was read: its URL carries a signature. */
+  readonly attachments: readonly { readonly name: string; readonly url?: string }[];
+};
+
+const toEvent = (message: ChannelMessage, { content, attachments }: Message): WinstonEvent => ({
   id: message.id,
   source: "discord",
   type: "discord.message",
@@ -149,7 +178,25 @@ const toEvent = (message: ChannelMessage): WinstonEvent => ({
   data: {
     channelId: message.channel_id,
     author: { id: message.author.id, username: message.author.username },
-    content: message.content,
-    attachments: message.attachments.map(({ filename, url }) => ({ name: filename, url })),
+    content,
+    attachments: [...attachments],
   },
 });
+
+/** The same event, with the audio attachment replaced by its transcript or by why it has none. */
+const voiceEvent = async (
+  message: ChannelMessage,
+  speech: Pick<Speech, "transcribe">,
+  fetchAudio: typeof fetch,
+): Promise<Message> => {
+  const attachments: AudioAttachment[] = message.attachments.map(
+    ({ filename, url, content_type, size, duration_secs }) => ({
+      name: filename,
+      url,
+      ...(content_type === null ? {} : { contentType: content_type }),
+      ...(size === undefined ? {} : { size }),
+      ...(duration_secs === undefined ? {} : { durationSecs: duration_secs }),
+    }),
+  );
+  return withVoiceMessage({ content: message.content, attachments }, speech, fetchAudio);
+};

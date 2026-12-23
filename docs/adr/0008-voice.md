@@ -31,6 +31,10 @@ Whisper large v3 turbo listens and Gemini 3.8 Flash Lite TTS talks. No new
 account or key. The audio is played while it is still being made, so he starts
 sooner.
 
+Voice messages in the text channel use the same listening model, on audio sent
+in its own container (Ogg from Discord) rather than as raw PCM, so nothing has
+to convert it first.
+
 ## Alternatives considered
 
 - **Speech-to-speech model** — answers faster and sounds more natural, but a
