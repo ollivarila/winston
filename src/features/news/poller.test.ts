@@ -367,8 +367,6 @@ it("accepts the front page when some stories are gone, which is normal", async (
 
 /** One CVE in an answer that says there are three, so a reader must ask again. */
 
-
-
 it("stores what a listed company disclosed once, in English when there is a choice", async () => {
   quiet();
   const store = openNewsStore(":memory:");
