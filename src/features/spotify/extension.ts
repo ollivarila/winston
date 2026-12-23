@@ -55,29 +55,13 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
           ),
           device: opt(str({ minLength: 1, description: "Device name or id; default the active one" })),
         }),
-        execute: async ({ uri, playlist, artists, device }, _api, { abortSignal }) => {
-          if (artists && uri) throw new Error("Give artists with playlist, or a uri alone, not both");
-          // A whole uri is played as it is; anything else is looked up, and so is a playlist to take tracks from.
-          const from =
-            playlist !== undefined && (artists || asUri(playlist) === undefined)
-              ? await playlists.find(playlist, abortSignal)
-              : undefined;
-          if (artists && !from) {
-            throw new Error(
-              "artists needs a playlist: the name, id or uri of one, as spotify_playlists gives them. Call with " +
-                '{"playlist": "spotify:playlist:...", "artists": ["..."]}',
-            );
-          }
-          const context = asUri(playlist ?? "") ?? playlist;
-          const mix = artists && from ? mixOf(await playlists.tracks(from, abortSignal), artists) : undefined;
-          if (mix?.length === 0) throw new Error(`No tracks by ${artists?.join(", ")} in ${from?.name}`);
-          const deviceId = device === undefined ? undefined : await findDevice(spotify, device, abortSignal);
-          const body = mix ? { uris: mix.map((track) => track.uri) } : playBody(uri, context);
-          await spotify.request("PUT", "/me/player/play", { query: { device_id: deviceId }, body }, abortSignal);
-          const what = uri ?? context;
-          return text(mix ? `Playing ${mix.length} tracks.` : what ? `Playing ${what}.` : "Resumed.");
+        execute: async (params, api, context) => {
+          // What reached the tool, before anything is read out of it: a live call lost both the uri's tail and its name.
+          log.info("spotify.play_args", { keys: Object.keys(params), ...params });
+          return play(params, api, context, playlists, spotify);
         },
       }),
+
       defineTool({
         name: "spotify_control",
         description: "Pause, skip, go back, set the volume or turn shuffle on or off, on the active device.",
@@ -242,6 +226,40 @@ const findDevice = async (spotify: SpotifyClient, wanted: string, signal: AbortS
     throw new Error(`No device ${wanted}. ${names ? `Devices: ${names}` : "Spotify is not open anywhere."}`);
   }
   return device.id;
+};
+
+type PlaylistIndex = ReturnType<typeof createPlaylistIndex>;
+type PlayParams = { uri?: string; playlist?: string; artists?: readonly string[]; device?: string };
+type Played = ReturnType<typeof text>;
+
+/** Plays what the parameters ask for, once `spotify_play` has logged them. */
+const play = async (
+  { uri, playlist, artists, device }: PlayParams,
+  _api: unknown,
+  { abortSignal }: { abortSignal?: AbortSignal },
+  playlists: PlaylistIndex,
+  spotify: SpotifyClient,
+): Promise<Played> => {
+  if (artists && uri) throw new Error("Give artists with playlist, or a uri alone, not both");
+  // A whole uri is played as it is; anything else is looked up, and so is a playlist to take tracks from.
+  const from =
+    playlist !== undefined && (artists || asUri(playlist) === undefined)
+      ? await playlists.find(playlist, abortSignal)
+      : undefined;
+  if (artists && !from) {
+    throw new Error(
+      "artists needs a playlist: the name, id or uri of one, as spotify_playlists gives them. Call with " +
+        '{"playlist": "spotify:playlist:...", "artists": ["..."]}',
+    );
+  }
+  const context = asUri(playlist ?? "") ?? playlist;
+  const mix = artists && from ? mixOf(await playlists.tracks(from, abortSignal), artists) : undefined;
+  if (mix?.length === 0) throw new Error(`No tracks by ${artists?.join(", ")} in ${from?.name}`);
+  const deviceId = device === undefined ? undefined : await findDevice(spotify, device, abortSignal);
+  const body = mix ? { uris: mix.map((track) => track.uri) } : playBody(uri, context);
+  await spotify.request("PUT", "/me/player/play", { query: { device_id: deviceId }, body }, abortSignal);
+  const what = uri ?? context;
+  return text(mix ? `Playing ${mix.length} tracks.` : what ? `Playing ${what}.` : "Resumed.");
 };
 
 const playBody = (uri: string | undefined, playlist: string | undefined) => {
