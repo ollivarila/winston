@@ -14,6 +14,8 @@ const MAX_MIX = 100;
 /** What Spotify device ids look like; anything else is taken for a name. */
 const DEVICE_ID = /^[0-9a-f]{40}$/;
 const PLAYLIST_URI = /^spotify:playlist:[0-9A-Za-z]+$/;
+/** What the queue takes: a track or an episode, and not a playlist or an album. */
+const TRACK_OR_EPISODE = /^spotify:(track|episode):[0-9A-Za-z]+$/;
 
 const PROMPT = `The spotify_ tools control the owner's Spotify: what plays, where, and how loud. Do what the owner asks; do not start, stop or change music on your own.
 
@@ -44,7 +46,9 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
         name: "spotify_play",
         description: `Play a track, album, artist or playlist by its spotify: uri; or, with artists and playlist, up to ${MAX_MIX} of that playlist's tracks by those artists in random order; or resume what was playing when given neither.`,
         parameters: obj({
-          uri: opt(str({ pattern: "^spotify:", description: "e.g. spotify:track:..., spotify:playlist:..." })),
+          // No `pattern` here or on the queue: a check in the schema is one the tool does anyway, and a pattern that
+          // matches a prefix can hand the tool only that prefix.
+          uri: opt(str({ minLength: 1, description: "e.g. spotify:track:..., spotify:playlist:..." })),
           playlist: opt(
             playlistParameter(
               "For a track: the playlist to go on with after it. For artists: the playlist to take tracks from",
@@ -95,8 +99,11 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
       defineTool({
         name: "spotify_queue",
         description: "Add a track to the end of the queue, to play after what plays now.",
-        parameters: obj({ uri: str({ pattern: "^spotify:(track|episode):" }) }),
+        parameters: obj({
+          uri: str({ minLength: 1, description: "A track or episode: spotify:track:... or spotify:episode:..." }),
+        }),
         execute: async ({ uri }, _api, { abortSignal }) => {
+          if (!TRACK_OR_EPISODE.test(uri)) throw new Error(`Not a track or episode: ${uri}`);
           await spotify.request("POST", "/me/player/queue", { query: { uri } }, abortSignal);
           return text(`Queued ${uri}.`);
         },
