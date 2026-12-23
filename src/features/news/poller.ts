@@ -273,7 +273,7 @@ const pollOnce = async (
       store.upsertFeed(feed);
       // Only the catalogue lists everything it has, so it alone needs to know how far it got last time.
       const since = feed.parser === "kev" ? store.latestPublished(feed.name) : undefined;
-      entries = await read(feed, fetch, since, at);
+      entries = await read(feed, fetch, since);
       for (const entry of entries) {
         const item = toItem(feed, entry, at);
         // An address already stored is not new, but what came with it can be: a CVE NVD saw first is still one CISA
@@ -334,7 +334,6 @@ const read = async (
   feed: NewsFeed,
   fetch: typeof globalThis.fetch,
   since: Date | undefined,
-  at: Date,
 ): Promise<readonly FeedEntry[]> => {
   if (feed.parser === "hn") return readHackerNews(feed.url, fetch);
   const body = await get(feed.url, fetch);
@@ -467,13 +466,6 @@ type KevVulnerability = {
   readonly summary: string | null;
   /** ISO 8601, or null if the catalogue gave none. */
   readonly dateAdded: string | null;
-};
-
-/** The English description of a CVE, which is the one NVD always has. */
-const englishDescription = (descriptions: unknown): string | null => {
-  if (!Array.isArray(descriptions)) return null;
-  const english = descriptions.find((entry) => entry?.lang === "en") ?? descriptions[0];
-  return typeof english?.value === "string" ? english.value : null;
 };
 
 /** ISO 8601, or null if it is not a date. */
