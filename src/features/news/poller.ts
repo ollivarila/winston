@@ -82,7 +82,6 @@ export const FEEDS = [
   { url: "https://www.france24.com/en/rss", name: "France 24", parser: "rss", kind: "news" },
   { url: "https://www.aljazeera.com/xml/rss/all.xml", name: "Al Jazeera", parser: "rss", kind: "news" },
   { url: "https://www.euronews.com/rss", name: "Euronews", parser: "rss", kind: "news" },
-  { url: "https://www.politico.eu/feed/", name: "Politico Europe", parser: "rss", kind: "news" },
   { url: "https://feeds.bloomberg.com/politics/news.rss", name: "Bloomberg Politics", parser: "rss", kind: "news" },
   { url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", name: "NYT World", parser: "rss", kind: "news" },
   { url: "https://feeds.content.dowjones.io/public/rss/RSSWorldNews", name: "WSJ World", parser: "rss", kind: "news" },
