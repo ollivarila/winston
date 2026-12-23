@@ -228,6 +228,10 @@ it("sets the volume and queues tracks", async () => {
     { method: "POST", path: "/me/player/queue", query: { uri: "spotify:track:1" } },
   ]);
   await expect(call("spotify_control", { action: "volume" })).rejects.toThrow("volume is needed");
+  // A playlist is not something the queue takes, and the tool says so itself rather than in its schema.
+  await expect(call("spotify_queue", { uri: "spotify:playlist:16d3aaitHSmcT4pYiA3CR6" })).rejects.toThrow(
+    "Not a track or episode",
+  );
 });
 
 it("waits as long as Spotify asks when there were too many requests", async () => {
