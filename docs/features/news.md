@@ -46,8 +46,8 @@ records when it last answered.
   PBS NewsHour; Politico; Axios; Helsingin Sanomat; Iltalehti; Ilta-Sanomat; MTV
   Uutiset; Kauppalehti; Tivi; the Finnish Government's press releases; Simon
   Willison; Lobsters; LWN; Ars Technica; the Cloudflare and GitHub blogs; arXiv
-  cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities and the NVD's
-  changed CVEs, BleepingComputer, The Record, Krebs on Security and oss-security
+  cs.AI and cs.LG (papers); CISA's known exploited vulnerabilities,
+  BleepingComputer, The Record, Krebs on Security and oss-security
   (vulnerabilities); OpenAI, Google DeepMind and Anthropic (the labs); WSJ
   Markets, FT Markets, Bloomberg Markets, the Economist's finance section, what
   companies listed on Nasdaq Helsinki disclose, and the press releases of the
@@ -67,8 +67,8 @@ records when it last answered.
   conversation. Nothing is dropped, however old it is.
 - An item keeps where it leads, which source and what kind of source, its title,
   its summary, when it was published, when he first saw it, and whether CISA
-  counts it as exploited. A CVE the CVE feed saw first and the catalogue later
-  calls exploited is one item, with that marked on it.
+  counts it as exploited. A CVE that a security feed saw first and the catalogue
+  later calls exploited is one item, with that marked on it.
 - Each source also keeps what its last read did: when it was read, when it last
   answered, and the last error.
 
@@ -156,10 +156,10 @@ records when it last answered.
 
 - **A source that is down** — logged, skipped, and its items are picked up in a
   later cycle if they are still listed then.
-- **A source that lists everything it has** — the two vulnerability catalogues
-  do. Only what was added since the last read is new. A first read takes the
-  newest few rather than the whole history, so a fresh install stores days of
-  CVEs rather than years.
+- **A source that lists everything it has** — CISA's catalogue of exploited
+  vulnerabilities does. Only what was added since the last read is new. A first
+  read takes the newest few rather than the whole history, so a fresh install
+  stores days of CVEs rather than years.
 - **A catalogue that does not change for a day** — CISA often adds nothing.
   The read compares against the newest entry stored, not against when it last
   looked, so a quiet day cannot hide the next addition.
