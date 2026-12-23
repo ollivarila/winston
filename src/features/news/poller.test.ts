@@ -62,15 +62,6 @@ const item = (id: number) => `<item><title>Story ${id}</title><link>https://exam
 const dated = (id: number, date: string) =>
   `<item><title>Story ${id}</title><link>https://example.org/${id}</link><pubDate>${date}</pubDate></item>`;
 
-/** The CVE API's address for a page, built as the code builds it, so a fixture matches it exactly. */
-const nvdPage = (startIndex: number, start = "2026-12-13T09:00:00.000Z", end = "2026-12-13T10:00:00.000Z") =>
-  `${FEEDS.find(({ parser }) => parser === "nvd")?.url}?${new URLSearchParams({
-    lastModStartDate: start,
-    lastModEndDate: end,
-    resultsPerPage: "2000",
-    startIndex: String(startIndex),
-  })}`;
-
 const quiet = () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -375,71 +366,8 @@ it("accepts the front page when some stories are gone, which is normal", async (
 });
 
 /** One CVE in an answer that says there are three, so a reader must ask again. */
-const one = (id: number) =>
-  Response.json({
-    totalResults: 3,
-    vulnerabilities: [
-      {
-        cve: {
-          id: `CVE-2026-${id}`,
-          descriptions: [{ lang: "en", value: "A flaw" }],
-          published: "2026-12-13T10:00:00.000",
-        },
-      },
-    ],
-  });
 
-it("pages the CVE API until it has every result, rather than losing what is past the first page", async () => {
-  quiet();
-  const store = openNewsStore(":memory:");
-  // Three results in total, one per page: a 2000-per-page API that has more than a page would say so this way.
-  const poller = startNewsPoller(store, {
-    fetch: serve({ [nvdPage(0)]: () => one(100), [nvdPage(2_000)]: () => one(101), [nvdPage(4_000)]: () => one(102) }),
-    now: () => new Date("2026-12-13T10:00:00Z"),
-    everyMs: 3_600_000,
-    pollOnStart: false,
-  });
-  await poller.poll();
-  await poller[Symbol.asyncDispose]();
-  const stored = store.listRecent(new Date(0));
-  store.close();
 
-  expect(new Set(stored.map(({ title }) => title))).toEqual(new Set(["CVE-2026-100", "CVE-2026-101", "CVE-2026-102"]));
-  vi.restoreAllMocks();
-});
-
-it("reads a CVE time with no zone as UTC, whatever zone the host is in", async () => {
-  quiet();
-  const store = openNewsStore(":memory:");
-  const poller = startNewsPoller(store, {
-    fetch: serve({
-      [nvdPage(0)]: () =>
-        Response.json({
-          totalResults: 1,
-          vulnerabilities: [
-            {
-              cve: {
-                id: "CVE-2026-200",
-                descriptions: [{ lang: "en", value: "A flaw" }],
-                published: "2026-12-13T11:17:41.350",
-              },
-            },
-          ],
-        }),
-    }),
-    now: () => new Date("2026-12-13T10:00:00Z"),
-    everyMs: 3_600_000,
-    pollOnStart: false,
-  });
-  await poller.poll();
-  await poller[Symbol.asyncDispose]();
-  const stored = store.listRecent(new Date(0));
-  store.close();
-
-  // 11:17 UTC, not 11:17 in whatever zone the test runs in.
-  expect(stored[0]?.publishedAt).toBe("2026-12-13T11:17:41.350Z");
-  vi.restoreAllMocks();
-});
 
 it("stores what a listed company disclosed once, in English when there is a choice", async () => {
   quiet();

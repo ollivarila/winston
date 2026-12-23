@@ -13,20 +13,8 @@ const HN_STORIES = 30;
  */
 const MAX_ENTRIES = 1_000;
 
-/** The most the CVE API gives in one answer. Anything beyond it is asked for in another page. */
-const NVD_PER_PAGE = 2_000;
-
-/** Pages read per poll of the CVE API, so a day of NVD's modifications is covered without ever asking for dozens. */
-const NVD_MAX_PAGES = 5;
-
 /** What a first read of the catalogue takes: the newest additions, not the whole history. */
 const KEV_FIRST_READ = 10;
-
-/** How far back the first read of the CVE feed looks, since it has no earlier read to start from. */
-const NVD_FIRST_WINDOW_MS = 3_600_000;
-
-/** How long NVD is asked about, at most: it refuses a window longer than 120 days. */
-const NVD_MAX_WINDOW_MS = 86_400_000;
 
 /** Feeds read at the same time. More than this and a cycle starts to take longer than it should. */
 const CONCURRENCY = 4;
@@ -37,11 +25,8 @@ const DEFAULT_EVERY_MS = 10 * 60_000;
 /** How long the first read waits after start: the process is up and logging by then, and nothing is fetched before. */
 const START_DELAY_MS = 5_000;
 
-/** The NVD page of a CVE, which is where a KEV entry leads as a story leads to its article. */
+/** Where a CVE is described: what a KEV entry links to, as a story links to its article. */
 const NVD_DETAIL = "https://nvd.nist.gov/vuln/detail/";
-
-/** The CVE API, which takes a `lastModStartDate` and a `lastModEndDate`. */
-const NVD_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 
 /**
  * What companies listed in Helsinki disclosed, newest first. The site has no feed, this is the API behind it. A
@@ -139,7 +124,6 @@ export const FEEDS = [
     parser: "kev",
     kind: "vuln",
   },
-  { url: NVD_API, name: "NVD CVEs", parser: "nvd", kind: "vuln" },
   { url: "https://www.bleepingcomputer.com/feed/", name: "BleepingComputer", parser: "rss", kind: "vuln" },
   { url: "https://therecord.media/feed", name: "The Record", parser: "rss", kind: "vuln" },
   { url: "https://krebsonsecurity.com/feed/", name: "Krebs on Security", parser: "rss", kind: "vuln" },
@@ -287,14 +271,8 @@ const pollOnce = async (
     let entries: readonly FeedEntry[] = [];
     try {
       store.upsertFeed(feed);
-      // Only the feeds that list everything they have need to know how far they got last time: a catalogue from the
-      // newest item stored, the CVE API from when it last answered.
-      const since =
-        feed.parser === "kev"
-          ? store.latestPublished(feed.name)
-          : feed.parser === "nvd"
-            ? store.lastSeen(feed.name)
-            : undefined;
+      // Only the catalogue lists everything it has, so it alone needs to know how far it got last time.
+      const since = feed.parser === "kev" ? store.latestPublished(feed.name) : undefined;
       entries = await read(feed, fetch, since, at);
       for (const entry of entries) {
         const item = toItem(feed, entry, at);
@@ -359,7 +337,6 @@ const read = async (
   at: Date,
 ): Promise<readonly FeedEntry[]> => {
   if (feed.parser === "hn") return readHackerNews(feed.url, fetch);
-  if (feed.parser === "nvd") return readNvd(since, at, fetch);
   const body = await get(feed.url, fetch);
   if (feed.parser === "kev") return kevEntries(body, since);
   if (feed.parser === "nasdaq") return nasdaqEntries(body);
@@ -464,58 +441,6 @@ const nasdaqEntries = (body: string): readonly FeedEntry[] => {
 /** What the language versions of one notice have in common. */
 const moment = ({ company, published }: Record<string, unknown>): string => `${String(company)} ${String(published)}`;
 
-/** The CVE API's path for what changed since the last read, or the last hour if it has never been read. */
-const nvdUrl = (since: Date | undefined, at: Date, startIndex = 0): string => {
-  const start = new Date(
-    Math.max((since ?? new Date(at.getTime() - NVD_FIRST_WINDOW_MS)).getTime(), at.getTime() - NVD_MAX_WINDOW_MS),
-  );
-  const query = new URLSearchParams({
-    lastModStartDate: start.toISOString(),
-    lastModEndDate: at.toISOString(),
-    resultsPerPage: String(NVD_PER_PAGE),
-    startIndex: String(startIndex),
-  });
-  return `${NVD_API}?${query}`;
-};
-
-/**
- * The CVEs changed in the window, page by page until the API has given all of them. The API answers at most
- * `NVD_PER_PAGE` per call, and a day of NVD's modifications is several pages, so one page would silently lose the rest.
- */
-const readNvd = async (
-  since: Date | undefined,
-  at: Date,
-  fetch: typeof globalThis.fetch,
-): Promise<readonly FeedEntry[]> => {
-  const entries: FeedEntry[] = [];
-  for (let page = 0; page < NVD_MAX_PAGES; page += 1) {
-    const body = await get(nvdUrl(since, at, page * NVD_PER_PAGE), fetch);
-    const { vulnerabilities = [], totalResults = 0 } = JSON.parse(body) as {
-      vulnerabilities?: readonly { cve?: Record<string, unknown> }[];
-      totalResults?: number;
-    };
-    entries.push(...nvdEntries(vulnerabilities));
-    if (entries.length >= totalResults || vulnerabilities.length === 0) break;
-  }
-  return entries;
-};
-
-/** The CVEs a page holds. A CVE changed again is the same item, since it has the same url. */
-const nvdEntries = (vulnerabilities: readonly { cve?: Record<string, unknown> }[]): readonly FeedEntry[] =>
-  vulnerabilities.flatMap(({ cve }) => {
-    const cveID = typeof cve?.id === "string" ? cve.id : undefined;
-    const description = englishDescription(cve?.descriptions);
-    if (!cveID || !description) return [];
-    return [
-      {
-        title: cveID,
-        link: `${NVD_DETAIL}${cveID}`,
-        summary: description,
-        publishedAt: utcIso(cve?.published),
-      },
-    ];
-  });
-
 /** What of the catalogue is worth storing: the vulnerability, where it is and what it does. */
 const kevCatalogue = (body: string): readonly KevVulnerability[] => {
   const { vulnerabilities } = JSON.parse(body) as { vulnerabilities?: readonly Record<string, unknown>[] };
@@ -558,9 +483,9 @@ const iso = (value: unknown): string | null => {
 };
 
 /**
- * ISO 8601, reading a time with no zone as UTC. NVD writes `2026-12-13T11:17:41.350` and means UTC; `new Date` would
- * read that in the host's zone, which is only right when the host happens to be UTC. A value that already says its zone
- * (`...Z`, `...+02:00`) is left to the platform.
+ * ISO 8601, reading a time with no zone as UTC. Nasdaq's list writes `2026-12-13 11:17:41` and means UTC; `new Date`
+ * would read that in the host's zone, which is only right when the host happens to be UTC. A value that already says its
+ * zone (`...Z`, `...+02:00`) is left to the platform.
  */
 const utcIso = (value: unknown): string | null => {
   if (typeof value !== "string") return null;

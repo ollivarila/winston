@@ -40,7 +40,7 @@ export type NewsFeed = {
   readonly url: string;
   readonly name: string;
   /** How it is read: RSS or Atom, the Hacker News API, the CISA KEV catalogue, the CVE API, or Nasdaq's notices. */
-  readonly parser: "rss" | "hn" | "kev" | "nvd" | "nasdaq";
+  readonly parser: "rss" | "hn" | "kev" | "nasdaq";
   readonly kind: NewsKind;
 };
 
@@ -117,8 +117,6 @@ export type NewsStore = Disposable & {
   sentSince(since: Date): number;
   /** Gives up, for good, on everything that could still be judged or sent at `at`. Returns how much it was. */
   skipUnsent(at: Date, minRelevance: number): number;
-  /** When something from `source` was last stored, or undefined if never: when a source that lists everything it has was last read. */
-  lastSeen(source: string): Date | undefined;
   /** The newest `published_at` stored from `source`, or undefined if none: how far a catalogue that lists everything was read. */
   latestPublished(source: string): Date | undefined;
   /** Forgets feeds that stopped being read, which is how one removed from the list leaves. Their items stay. */
@@ -267,7 +265,6 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
   const skipOpen = db.prepare(
     `UPDATE item SET skipped_at = :at WHERE (relevance IS NULL OR relevance >= :minRelevance) AND ${OPEN}`,
   );
-  const lastSeen = db.prepare("SELECT MAX(seen_at) AS seen_at FROM item WHERE source = ?");
   const latestPublished = db.prepare("SELECT MAX(published_at) AS published_at FROM item WHERE source = ?");
 
   const store: NewsStore = {
@@ -323,10 +320,6 @@ export const openNewsStore = (path: string, now = new Date()): NewsStore => {
       const skippedAt = at.toISOString();
       const { changes } = skipBatches.run({ at: skippedAt });
       return Number(changes) + Number(skipOpen.run({ ...newsSince(at), at: skippedAt, minRelevance }).changes);
-    },
-    lastSeen: (source) => {
-      const { seen_at: seenAt } = (lastSeen.get(source) ?? {}) as { seen_at?: string | null };
-      return seenAt ? new Date(seenAt) : undefined;
     },
     latestPublished: (source) => {
       const { published_at: publishedAt } = (latestPublished.get(source) ?? {}) as { published_at?: string | null };
