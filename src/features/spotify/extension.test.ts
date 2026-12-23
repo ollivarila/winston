@@ -174,7 +174,7 @@ it("says to log in again when the refresh token stops working", async () => {
 it("plays a track from its playlist, on a device named by the model", async () => {
   routes["GET /me/player/devices"] = { body: { devices: [device("Kitchen")] } };
 
-  await spotify()("spotify_play", { uri: "spotify:track:1", playlist: "spotify:playlist:p1", device: "kitchen" });
+  await spotify()("spotify_play", { kind: "track", id: "1", playlist: "spotify:playlist:p1", device: "kitchen" });
 
   expect(requests.at(-1)).toMatchObject({
     method: "PUT",
@@ -185,8 +185,8 @@ it("plays a track from its playlist, on a device named by the model", async () =
 });
 
 it.each([
-  [{ uri: "spotify:track:1" }, { uris: ["spotify:track:1"] }],
-  [{ uri: "spotify:album:1" }, { context_uri: "spotify:album:1" }],
+  [{ kind: "track", id: "1" }, { uris: ["spotify:track:1"] }],
+  [{ kind: "album", id: "1" }, { context_uri: "spotify:album:1" }],
   [{ playlist: "spotify:playlist:1" }, { context_uri: "spotify:playlist:1" }],
   [{}, undefined],
 ])("plays %j", async (params, body) => {
@@ -221,17 +221,13 @@ it("says that playback needs Premium", async () => {
 it("sets the volume and queues tracks", async () => {
   const call = spotify();
   await call("spotify_control", { action: "volume", volume: 30 });
-  await call("spotify_queue", { uri: "spotify:track:1" });
+  await call("spotify_queue", { kind: "track", id: "1" });
 
   expect(requests).toMatchObject([
     { method: "PUT", path: "/me/player/volume", query: { volume_percent: "30" } },
     { method: "POST", path: "/me/player/queue", query: { uri: "spotify:track:1" } },
   ]);
   await expect(call("spotify_control", { action: "volume" })).rejects.toThrow("volume is needed");
-  // A playlist is not something the queue takes, and the tool says so itself rather than in its schema.
-  await expect(call("spotify_queue", { uri: "spotify:playlist:16d3aaitHSmcT4pYiA3CR6" })).rejects.toThrow(
-    "Not a track or episode",
-  );
 });
 
 it("waits as long as Spotify asks when there were too many requests", async () => {
@@ -400,9 +396,10 @@ it("takes a playlist by bare id, and says how to pass one when artists come with
 
   // An empty one is still a lookup; a wrong name says which playlists there are, not that a playlist is missing.
   await expect(call("spotify_play", { artists: ["Bach"], playlist: "Nope" })).rejects.toThrow("No playlist");
-  await expect(call("spotify_play", { uri: "spotify:track:1", artists: ["Bach"], playlist: "a" })).rejects.toThrow(
+  await expect(call("spotify_play", { kind: "track", id: "1", artists: ["Bach"], playlist: "a" })).rejects.toThrow(
     "Give artists with playlist, or a uri alone, not both",
   );
+  await expect(call("spotify_play", { kind: "track" })).rejects.toThrow("Give kind and id together");
 });
 
 it("turns song events on and off, off until turned on", async () => {
@@ -501,9 +498,9 @@ it("takes a playlist by its name or id too, case and accents aside", async () =>
 
   expect(await call("spotify_playlist_artists", { playlist: "kesa (੭｡╹▿╹｡)੭" })).toBe("Abba 1; Barry White 1");
   expect(await call("spotify_playlist_artists", { playlist: "abc123" })).toBe("Abba 1; Barry White 1");
-  await call("spotify_play", { uri: "spotify:track:1", playlist: "abc123" });
+  await call("spotify_play", { kind: "track", id: "1", playlist: "abc123" });
   expect(played()).toEqual({ context_uri: "spotify:playlist:abc123", offset: { uri: "spotify:track:1" } });
-  await call("spotify_play", { uri: "spotify:track:1", playlist: "spotify:playlist:" }).catch(() => undefined);
+  await call("spotify_play", { kind: "track", id: "1", playlist: "spotify:playlist:" }).catch(() => undefined);
   expect(requests.at(-1)?.path).toBe("/me/playlists");
 });
 

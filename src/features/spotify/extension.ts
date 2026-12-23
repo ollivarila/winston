@@ -14,14 +14,13 @@ const MAX_MIX = 100;
 /** What Spotify device ids look like; anything else is taken for a name. */
 const DEVICE_ID = /^[0-9a-f]{40}$/;
 const PLAYLIST_URI = /^spotify:playlist:[0-9A-Za-z]+$/;
-/** What the queue takes: a track or an episode, and not a playlist or an album. */
-const TRACK_OR_EPISODE = /^spotify:(track|episode):[0-9A-Za-z]+$/;
 
 const PROMPT = `The spotify_ tools control the owner's Spotify: what plays, where, and how loud. Do what the owner asks; do not start, stop or change music on your own.
 
 - Playlists can be given by name, id or uri. When unsure which one the owner means, list them with spotify_playlists.
 - Spotify limits how often you may ask. When it says to wait, wait that long before trying again, and do not call several spotify_ tools at once.
-- To play something from their playlists, find it with spotify_search_playlists, then play the track's uri with its playlist's uri, so that the playlist goes on after it.
+- To play something from their playlists, find it with spotify_search_playlists, then play it with spotify_play's kind and id taken from the track's uri, with the playlist given by name or id, so that the playlist goes on after it.
+- Never pass a uri to a tool: a value that starts with the spotify prefix arrives cut after it. Give the kind and the id, split from the uri you were given.
 - To play a kind of music from a playlist, get its artists with spotify_playlist_artists, choose the ones that fit from what you know of them, and play them with spotify_play's artists and playlist.
 - Playback needs a device with Spotify open. When none is active, name one from spotify_status.
 - spotify.track_changed events: a new song started, with the next ones. They come only while spotify_watch is on, and each costs a run, so turn it on only when the owner wants you to keep the music going, and off when they are done. Then keep a few songs queued that fit what they asked for; when enough are ahead, do nothing and say nothing.`;
@@ -44,11 +43,13 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
       }),
       defineTool({
         name: "spotify_play",
-        description: `Play a track, album, artist or playlist by its spotify: uri; or, with artists and playlist, up to ${MAX_MIX} of that playlist's tracks by those artists in random order; or resume what was playing when given neither.`,
+        description: `Play a track, album, artist or playlist by kind and id; or, with artists and playlist, up to ${MAX_MIX} of that playlist's tracks by those artists in random order; or resume what was playing when given neither.`,
         parameters: obj({
-          // No `pattern` here or on the queue: a check in the schema is one the tool does anyway, and a pattern that
-          // matches a prefix can hand the tool only that prefix.
-          uri: opt(str({ minLength: 1, description: "e.g. spotify:track:..., spotify:playlist:..." })),
+          // Not a uri: a value beginning `spotify:` reaches a tool cut after that prefix, so the tool builds one instead.
+          kind: opt(
+            oneOf(["track", "album", "playlist", "artist"], { description: "What to play, when not giving artists" }),
+          ),
+          id: opt(str({ minLength: 1, description: "The Spotify id of that track, album, playlist or artist" })),
           playlist: opt(
             playlistParameter(
               "For a track: the playlist to go on with after it. For artists: the playlist to take tracks from",
@@ -62,7 +63,10 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
         execute: async (params, api, context) => {
           // What reached the tool, before anything is read out of it: a live call lost both the uri's tail and its name.
           log.info("spotify.play_args", { keys: Object.keys(params), ...params });
-          return play(params, api, context, playlists, spotify);
+          const { kind, id } = params;
+          if ((kind === undefined) !== (id === undefined)) throw new Error("Give kind and id together, or neither");
+          const uri = kind !== undefined && id !== undefined ? `spotify:${kind}:${id}` : undefined;
+          return play({ ...params, uri }, api, context, playlists, spotify);
         },
       }),
 
@@ -100,10 +104,12 @@ export const createSpotifyExtension = (spotify: SpotifyClient, watch: SpotifyWat
         name: "spotify_queue",
         description: "Add a track to the end of the queue, to play after what plays now.",
         parameters: obj({
-          uri: str({ minLength: 1, description: "A track or episode: spotify:track:... or spotify:episode:..." }),
+          // As in spotify_play, an id rather than a uri: one that begins `spotify:` arrives cut.
+          kind: oneOf(["track", "episode"], { description: "What to queue" }),
+          id: str({ minLength: 1, description: "The Spotify id of that track or episode" }),
         }),
-        execute: async ({ uri }, _api, { abortSignal }) => {
-          if (!TRACK_OR_EPISODE.test(uri)) throw new Error(`Not a track or episode: ${uri}`);
+        execute: async ({ kind, id }, _api, { abortSignal }) => {
+          const uri = `spotify:${kind}:${id}`;
           await spotify.request("POST", "/me/player/queue", { query: { uri } }, abortSignal);
           return text(`Queued ${uri}.`);
         },

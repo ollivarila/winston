@@ -26,6 +26,8 @@ so that "play that song from my running mix" needs no uri.
 - He can tell what plays, on which device, and which devices can play.
 - He can play a track, album, artist or playlist, resume, pause, skip, go back,
   set the volume, turn shuffle on or off, and add a track to the queue.
+- A track, album, playlist or artist is given as a kind and an id, never as a
+  uri: the tool builds the uri itself, from a value that does not start with it.
 - A track found in a playlist plays from that playlist, so that it goes on with
   the playlist after it.
 - He can play on a device named by the owner; a name that is not one says which
