@@ -40,7 +40,7 @@ records when it last answered.
   state.
 - The sources read are these, all of them news unless said otherwise:
   Hacker News front page; Yle News and Yle Uutiset; BBC World; Guardian World;
-  NPR World; DW World; France 24; Al Jazeera; Euronews; Politico Europe;
+  NPR World; DW World; France 24; Al Jazeera; Euronews;
   Bloomberg Politics; NYT World; WSJ World; South China Morning Post; Japan
   Times; The Hindu; ABC Australia; allAfrica; NYT US; Washington Post; NBC News;
   PBS NewsHour; Politico; Axios; Helsingin Sanomat; Iltalehti; Ilta-Sanomat; MTV
