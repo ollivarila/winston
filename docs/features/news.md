@@ -170,7 +170,9 @@ records when it last answered.
 - **A restart** — the first cycle runs a few seconds after start, and items
   already stored are duplicates rather than news.
 - **Slow source** — four sources are read at a time, and each read gives up
-  after 10 seconds, so one slow host cannot stall the cycle.
+  after 20 seconds, so one slow host cannot stall the cycle. Bloomberg's feeds
+  regularly take over ten, and a poll is 10 minutes apart, so the longer wait
+  costs nothing else.
 - **Time** — everything is stored in UTC time; what a source says it was
   published is kept as it said it.
 - **Two processes, one file** — the reader writes the store in its own service

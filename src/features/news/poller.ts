@@ -493,9 +493,15 @@ const toItem = (feed: { readonly name: string }, entry: FeedEntry, at: Date): Ne
   seenAt: at.toISOString(),
 });
 
+/**
+ * How long a feed's answer is waited for. Bloomberg's feeds take over ten seconds often enough that a shorter one
+ * fails them in a run; every poll is 10 minutes apart, so the longer wait costs nothing else.
+ */
+const FETCH_TIMEOUT_MS = 20_000;
+
 /** Refuses anything but a 2xx answer, so a blocked or moved feed is a failure rather than an empty one. */
 const get = async (url: string, fetch: typeof globalThis.fetch): Promise<string> => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText} from ${url}`);
   return response.text();
 };
